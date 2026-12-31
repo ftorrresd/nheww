@@ -336,5 +336,5 @@ def test_nheww_has_no_way_to_remove_or_end_anything():
     source = Path(__file__).parents[1] / "src" / "nheww"
     knows = {file.stem for file in source.rglob("*.py") if re.search(r"^\s*(from|import) [^(\n]*(\([^)]*)?\bending\b", file.read_text(), re.M)}
     assert knows == {"fixos"}  # of the HTTP interface
-    calls = {file.relative_to(source).as_posix() for file in source.rglob("*.py") if re.search(r"\b(cotas|kept)\.remove\b|\bremove_meta\b", file.read_text())}
+    calls = {file.relative_to(source).as_posix() for file in source.rglob("*.py") if re.search(r"\b(cotas|contas|cartoes|kept)\.remove\b|\bremove_meta\b", file.read_text())}
     assert "web/cotas.py" in calls and {one for one in calls if not one.startswith("web/")} == {"exclusion.py"}

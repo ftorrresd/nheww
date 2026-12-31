@@ -175,6 +175,8 @@ class OutRemoval:
 
     of: Opens
     said: str  # "Remover a cota de Restaurantes?"
+    # False: it opens the form as it is, for what is written only there.
+    removing: bool = True
 
 
 @dataclass

@@ -223,7 +223,7 @@ class StoredConversa:
     ) -> int:
         said = html.escape(offer.said, quote=False)
         return self.store.add_opening(
-            said, offer.of, removing=True, user_id=person, thread_id=thread_id
+            said, offer.of, removing=offer.removing, user_id=person, thread_id=thread_id
         )
 
     async def offer_download(

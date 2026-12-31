@@ -65,6 +65,9 @@ class Seen:
     # Likewise the cotas (name, limit) and the fixos (name, amount, day, kind, counterparty, category), those that go on.
     cotas: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
     kept_fixos: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
+    accounts: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
+    cards: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
+    forms: list[str] = field(default_factory=list)  # the lines that only open a form
     removals: list[str] = field(default_factory=list)  # the buttons that remove something, as they read
     receipts: list[str] = field(default_factory=list)  # files shown again, by name
     # text, options, about (an entry's number), draft (of the pending entry it is about)
@@ -189,6 +192,7 @@ class Casa:
         before, notes, categories, last = await self._state()
         waited, metas = self._waiting(written), self._metas()
         cotas, fixos = self._cotas(), self._fixos()
+        accounts, cards = self._accounts(), self._cards()
         awaited = bool(await self.store.open_questions())
         await self.engine.handle(await self._inbound(message, written))
         after, all_notes, all_categories, _ = await self._state()
@@ -206,6 +210,8 @@ class Casa:
             metas=(metas, self._metas()),
             cotas=(cotas, self._cotas()),
             kept_fixos=(fixos, self._fixos()),
+            accounts=(accounts, self._accounts()),
+            cards=(cards, self._cards()),
         )
         for one in previstos.of_month(self.store.db, seen.day[:7]):
             if one.name in waited and one.status != "waiting":
@@ -229,6 +235,8 @@ class Casa:
         elif item["opens"]:
             if item["opens"][2]:
                 seen.removals.append(to_plain(item["text"]))
+            elif not item["text"].startswith("✅"):
+                seen.forms.append(to_plain(item["text"]))
         elif item["fixo"]:
             offer = self.store.db.row("SELECT * FROM fixo_offers WHERE message_id = ?1", item["id"])
             terms = offer["terms"] or {}
@@ -275,6 +283,24 @@ class Casa:
 
     def _cotas(self) -> dict[int, dict[str, Any]]:
         return {one.id: {"name": one.name, "limit": f"{Decimal(one.limit) / 100:.2f}"} for one in Cotas(self.store).terms()}
+
+    def _accounts(self) -> dict[int, dict[str, Any]]:
+        return {
+            one.id: {
+                "name": one.name, "bank": one.bank, "kind": one.given.kind, "owners": ", ".join(who.name for who in one.owners),
+                "agency": one.given.agency, "number": one.given.number,
+            }
+            for one in Contas(self.store).all()
+        }
+
+    def _cards(self) -> dict[int, dict[str, Any]]:
+        return {
+            one.id: {
+                "name": one.name, "closes": one.now.closes, "due": one.now.due, "account": one.conta_name,
+                "digits": ", ".join(each.digits for each in one.digits),
+            }
+            for one in Cartoes(self.store).all()
+        }
 
     def _fixos(self) -> dict[int, dict[str, Any]]:
         last = {one.id: (one.kind, one.terms[-1]) for one in previstos.fixos(self.store.db) if one.last is None}

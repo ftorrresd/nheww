@@ -1769,6 +1769,7 @@ class Engine:
                 thread_id, ev.reply_to
             )
         toolbox = Toolbox(self.store, self.settings, run, users)
+        toolbox.registered = {"conta": self.registered, "cartao": self.card_registered}
         transcript = await self.store.thread_transcript(thread_id)
         # What this message may be a follow-up of: the subjects settled in the last few minutes,
         # whoever they were with, and the one it replies to. Shown as background, apart from the
@@ -2060,7 +2061,7 @@ class Engine:
         if fixos and not text:
             text = MSG_FIXO
         removals = [item for item in run.outbox if isinstance(item, OutRemoval)]
-        if removals and not text:
+        if any(item.removing for item in removals) and not text:
             text = MSG_REMOVAL
         downloads = [item for item in run.outbox if isinstance(item, OutDownload)]
         moved = run.moved_before or any(change.shown for change in run.changes)

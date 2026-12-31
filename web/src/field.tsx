@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 
 interface Props {
   label: string;
+  name?: string; // for the form to find the field
   value: string;
   onValue: (value: string) => void;
   input: RefObject<HTMLInputElement | null>;

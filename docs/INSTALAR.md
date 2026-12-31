@@ -77,6 +77,9 @@ Basta uma pessoa da casa fazer isso, e dá para completar depois.
 4. Na conta que paga o cartão de crédito, toque em **Novo cartão**. Escreva um nome e escolha os dias em que a fatura
    fecha e vence. Se quiser, escreva os 4 últimos números de cada cartão e quem usa.
 
+Também dá para pedir na conversa: "cadastra minha conta corrente do Banco Lua" ou "cadastra o cartão do Banco Lua, fecha dia 3 e
+vence dia 10". A agência e o número não vão na conversa: toque em **Editar** na linha que aparece e escreva no formulário.
+
 Depois disso, cada lançamento pode ter a sua conta. Ninguém precisa dizer nada: o nheww preenche com a conta principal de
 quem pagou ou recebeu. Se foi outra, diga qual ("45 no pix do Banco Lua") ou escolha em **Editar**.
 

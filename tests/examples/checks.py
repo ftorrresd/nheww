@@ -12,7 +12,9 @@ from nheww.engine import MSG_EMPTY, MSG_ERROR, MSG_UNREAD
 from nheww.text import METHOD_NAMES, normalize, parse_amount
 from tests.examples.casa import Seen
 from tests.examples.example import (
+    AccountIs,
     Asked,
+    CardIs,
     Changed,
     CotaIs,
     Created,
@@ -23,6 +25,7 @@ from tests.examples.example import (
     Expected,
     FixoIs,
     FixoOffered,
+    FormOffered,
     MergeOffered,
     MetaIs,
     Nothing,
@@ -118,6 +121,11 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     found += _metas(of(MetaIs), seen)
     found += _kept("cota", [(one.name, {"limit": one.limit}) for one in of(CotaIs)], seen.cotas)
     found += _kept("fixo", [(one.name, one.fields) for one in of(FixoIs)], seen.kept_fixos)
+    found += _kept("account", [(one.name, one.fields) for one in of(AccountIs)], seen.accounts)
+    found += _kept("card", [(one.name, one.fields) for one in of(CardIs)], seen.cards)
+    forms = [one.about for one in of(FormOffered)]
+    if len(forms) != len(seen.forms) or not all(any(f"{name}." in said for said in seen.forms) for name in forms):
+        found.append(f"lines that only open a form: {', '.join(seen.forms) or 'none'}, not {', '.join(forms) or 'none'}")
     if (wanted := sorted(one.said for one in of(RemovalOffered))) != sorted(seen.removals):
         found.append(f"buttons that remove: {', '.join(seen.removals) or 'none'}, not {', '.join(wanted) or 'none'}")
     settled = {one.name: one.status for one in of(Settled)}
@@ -132,7 +140,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     # The line of a new entry is its confirmation, and of a previsto that was settled the program says
     # so. `replied(without=...)` by itself only says what a reply, if there is one, must not have in it.
     awaited = [one for one in of(Replied) if one.figures or one.mentions or not one.without]
-    told = any(before != after for before, after in (seen.metas, seen.cotas, seen.kept_fixos, seen.categories))
+    told = any(before != after for before, after in (seen.metas, seen.cotas, seen.kept_fixos, seen.accounts, seen.cards, seen.categories)) or seen.forms
     if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.downloads or seen.new or seen.settled or told)):
         found.append("there was no reply")
     for one in of(Replied):

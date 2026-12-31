@@ -25,9 +25,9 @@ from typing import Literal
 from . import banks
 from .conferencias import Conferencias
 from .extrato import Extrato
-from .models import User
+from .models import Opens, User
 from .store import Store
-from .text import normalize
+from .text import called, normalize
 
 Kind = Literal["checking", "savings", "investment"]
 
@@ -123,6 +123,29 @@ class Conta:
 Moved = list[tuple[User, Conta | None]]
 # For whom a conta is to be the principal one, and which one was it as the person who chose saw it.
 Chosen = Mapping[int, int | None]
+
+
+def moved_said(moved: Moved, there: Sequence[Conta]) -> str | None:
+    """ "A conta principal de Ana e Bruno agora é “Conta da casa”." Who has no conta at all any more knows that."""
+    names: dict[str | None, list[str]] = {}
+    for who, conta in moved:
+        if conta or any(who in one.owners for one in there):
+            names.setdefault(conta and conta.name, []).append(who.name)
+    return (
+        " ".join(
+            f"A conta principal de {listed(whose)} agora é “{name}”."
+            if name
+            else f"{listed(whose)} {'ficou' if len(whose) == 1 else 'ficaram'} sem conta principal."
+            for name, whose in names.items()
+        )
+        or None
+    )
+
+
+def listed(names: Sequence[str]) -> str:
+    """ "Ana, Bruno e Caio" """
+    *others, last = names
+    return f"{', '.join(others)} e {last}" if others else last
 
 
 def same_number(one: str, other: str) -> bool:
@@ -322,6 +345,10 @@ class Contas:
             if pays := self.pays(number):
                 raise Pays(pays)
             before = self._principals()
+            who = self._db.value("SELECT name FROM users WHERE id = ?1", by)
+            self._store.close_removals(
+                Opens("conta", number), f"{who} removeu a {called('conta', was.name)}."
+            )
             self._db.run(
                 "UPDATE contas SET removed_at = now(), revision = revision + 1, changed_by = ?2"
                 " WHERE id = ?1",

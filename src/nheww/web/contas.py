@@ -67,7 +67,7 @@ def routes(store: Store, registered: Callable[[int, int | None], None]) -> list[
             contas=[terms(one) for one in there],
             people=[Person(id=one.id, name=one.name) for one in await store.people()],
             banks=banks.NAMES,
-            moved=_moved(moved or [], there),
+            moved=contas.moved_said(moved or [], there),
         )
 
     async def attempt(what: Callable[[], contas.Moved | None]) -> Response:
@@ -180,29 +180,6 @@ def _chosen(sent: NewConta | ContaChange) -> dict[int, int | None]:
     return {one.person: one.instead_of for one in sent.principal_of}
 
 
-def _moved(moved: contas.Moved, there: Sequence[contas.Conta]) -> str | None:
-    """ "A conta principal de Ana e Bruno agora é “Conta da casa”." Who has no conta at all any more knows that."""
-    names: dict[str | None, list[str]] = {}
-    for who, conta in moved:
-        if conta or any(who in one.owners for one in there):
-            names.setdefault(conta and conta.name, []).append(who.name)
-    return (
-        " ".join(
-            f"A conta principal de {_list(whose)} agora é “{name}”."
-            if name
-            else f"{_list(whose)} {'ficou' if len(whose) == 1 else 'ficaram'} sem conta principal."
-            for name, whose in names.items()
-        )
-        or None
-    )
-
-
-def _list(names: Sequence[str]) -> str:
-    """ "Ana, Bruno e Caio" """
-    *others, last = names
-    return f"{', '.join(others)} e {last}" if others else last
-
-
 def _pays(cartoes: list[str]) -> str:
     if len(cartoes) == 1:
         return (
@@ -210,7 +187,7 @@ def _pays(cartoes: list[str]) -> str:
             " para outra conta ou remova o cartão."
         )
     return (
-        f"Esta conta paga os cartões {_list(cartoes)}. Para remover a conta, primeiro passe os cartões"
+        f"Esta conta paga os cartões {contas.listed(cartoes)}. Para remover a conta, primeiro passe os cartões"
         " para outra conta ou remova os cartões."
     )
 

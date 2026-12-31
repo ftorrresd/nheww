@@ -1,0 +1,288 @@
+"""Contas and cartões registered and changed by asking in the conversa (#99): what is done at once, what nheww asks for and what
+it never does, and the button that removes one. Over HTTP, with the scripted model."""
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
+
+from __future__ import annotations
+
+import pytest
+
+from tests.helpers import say, use
+from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
+from tests.test_adding import added
+from tests.test_asked_for import asks, last, refused
+from tests.test_cartoes import cartoes
+from tests.test_contas import card, change, contas, made, remove
+from tests.test_fixos import items, told
+
+LUA = {"what": "account", "bank": "Banco Lua", "kind": "checking"}
+CARD = {"what": "card", "name": "Banco Lua", "closes": 3, "due": 10}
+FILL = "Para completar com a agência e o número, toque em Editar."
+
+
+async def names(phone) -> list[str]:
+    return [one["name"] for one in (await contas(phone))["contas"]]
+
+
+async def cards(phone) -> list[dict]:
+    return (await cartoes(phone))["cartoes"]
+
+
+# --- a new conta -----------------------------------------------------------------------------------------
+
+
+async def test_a_conta_is_registered_at_once_and_its_line_opens_it(casa, ana, bruno):
+    result = await asks(casa, ana, "cadastra minha conta corrente do Banco Lua", "save_account", **LUA)
+    assert result["your_reply"].startswith('"-"')
+    [conta] = (await contas(bruno))["contas"]
+    assert (conta["name"], conta["bank"], conta["kind"], conta["owners"], conta["changed_by"]) == ("Banco Lua", "Banco Lua", "checking", [1], "Ana")
+    assert await last(bruno) == (
+        f"✅ Conta cadastrada: Banco Lua, conta corrente de Ana. É a principal de Ana. {FILL}",
+        {"of": "conta", "id": conta["id"], "removing": False},
+    )
+
+
+async def test_a_second_one_is_nobodys_principal_and_nothing_says_it_is(casa, ana):
+    await made(ana)
+    await asks(casa, ana, "cadastra a poupança do nu, minha e do Bruno, chama Reserva", "save_account", what="account", bank="Nu", kind="savings", name="Reserva", owners=["Ana", "Bruno"])
+    assert (await last(ana))[0] == f"✅ Conta cadastrada: Reserva, Nubank, poupança de Ana e Bruno. {FILL}"
+    assert [one["principal_of"] for one in (await contas(ana))["contas"]] == [[1], []]
+
+
+async def test_the_type_is_asked_for_and_the_answer_is_enough(casa, ana):
+    question = {"question": "É corrente, poupança ou investimento, Ana?", "options": ["Corrente", "Poupança", "Investimento"]}
+    await told(casa, ana, "cadastra minha conta do Banco Lua", use(("save_account", LUA)), use(("ask_question", question)))
+    assert "they did not say the type" in refused(casa) and await names(ana) == []
+    asked = (await items(ana))[-1]["id"]
+    casa.llm.queue(use(("save_account", LUA | {"kind": "savings"})), say("-"))
+    await ana.post("/api/conversa", json={"key": "the-answer", "text": "poupança", "reply_to": asked})
+    await casa.engine.idle()
+    assert [one["kind"] for one in (await contas(ana))["contas"]] == ["savings"]
+
+
+@pytest.mark.parametrize(("more", "unsaid"), [
+    ({"bank": "Banco Sol"}, "the bank"),
+    ({"bank": None}, "the bank"),
+    ({"owners": ["Ana", "Bruno"]}, "that it is of Bruno"),
+])  # fmt: skip
+async def test_nothing_is_made_up(casa, ana, more, unsaid):
+    await asks(casa, ana, "cadastra minha conta corrente do Banco Lua", "save_account", **LUA | more)
+    assert unsaid in refused(casa) and await names(ana) == []
+
+
+async def test_the_one_that_is_there_is_not_registered_twice(casa, ana):
+    await made(ana)
+    await asks(casa, ana, "cadastra minha conta corrente do Banco Lua", "save_account", **LUA | {"name": "Banco Lua"})
+    assert "one called 'Conta da Ana' already" in refused(casa)
+    await asks(casa, ana, "cadastra minha conta corrente do Banco Lua, chama conta da ana", "save_account", **LUA | {"name": "conta da ana"})
+    assert "already" in refused(casa) and await names(ana) == ["Conta da Ana"]
+    # Another of the same bank is another conta.
+    await asks(casa, ana, "cadastra minha poupança do Banco Lua", "save_account", **LUA | {"kind": "savings"})
+    await asks(casa, ana, "cadastra a poupança do Bruno no Banco Lua", "save_account", **LUA | {"kind": "savings", "owners": ["Bruno"]})
+    assert await names(ana) == ["Conta da Ana", "Banco Lua", "Poupança Banco Lua"]
+
+
+# --- its numbers -----------------------------------------------------------------------------------------
+
+WRITTEN = "cadastra minha conta corrente do Banco Lua, agência 0417, conta 83261-5"
+
+
+async def test_an_agencia_and_a_number_that_somebody_writes_are_not_registered(casa, ana):
+    await asks(casa, ana, WRITTEN, "save_account", **LUA)
+    [conta] = (await contas(ana))["contas"]
+    assert (conta["agency"], conta["number"]) == ("", "")
+    text, opens = await last(ana)
+    assert text.endswith(FILL) and opens["id"] == conta["id"]
+
+
+@pytest.mark.parametrize("more", [{"number": "83261-5"}, {"agency": "0417"}, {"name": "conta 83261-5"}, {"bank": "Banco Lua, agência 0417"}])
+async def test_not_even_when_the_model_passes_them_and_no_log_has_them(casa, ana, more):
+    await asks(casa, ana, WRITTEN, "save_account", **LUA | more)
+    said = refused(casa)
+    noted = str([tuple(row) for row in casa.db.rows("SELECT args, result FROM audit_log")])
+    assert await names(ana) == []
+    for text in (said, noted):
+        assert "83261" not in text and "0417" not in text
+
+
+async def test_what_a_person_wrote_in_the_form_the_model_never_sees(casa, ana):
+    conta = await made(ana)
+    await asks(casa, ana, "a conta da Ana agora chama Salário", "save_account", what="account", change="Conta da Ana", name="Salário")
+    [now] = (await contas(ana))["contas"]
+    assert (now["name"], now["agency"], now["number"], now["holders"]) == ("Salário", conta["agency"], conta["number"], conta["holders"])
+    sent = str(casa.llm.requests)
+    assert "ends in 2615" in sent and "0417" not in sent and "83261" not in sent
+
+
+@pytest.mark.parametrize("question", [
+    "Qual é a agência e o número da conta, Ana?", "Qual o número da sua conta?", "Quais são os 4 últimos dígitos do cartão?",
+    "Qual é o final do cartão?", "Quais os últimos números do seu cartão?",
+])  # fmt: skip
+async def test_nheww_never_asks_for_them(casa, ana, question):
+    before = len(await items(ana))
+    await asks(casa, ana, "cadastra minha conta do Banco Lua", "ask_question", question=question)
+    assert "never asked for in the chat" in refused(casa)
+    assert not [one for one in (await items(ana))[before:] if one["text"] == question]
+
+
+async def test_other_questions_go_on_as_they_were(casa, ana):
+    await told(casa, ana, "cadastra minha conta do Banco Lua", use(("ask_question", {"question": "Qual é o tipo da conta, Ana?"})))
+    assert (await items(ana))[-1]["text"] == "Qual é o tipo da conta, Ana?"
+
+
+async def test_for_the_number_of_one_that_is_there_nheww_gives_the_form(casa, ana, bruno):
+    conta = await made(ana, agency="", number="")
+    await asks(casa, ana, "o número da conta da Ana é 83261-5", "save_account", what="account", change="Conta da Ana", open_form=True)
+    assert await last(bruno) == (
+        "Agência, número e conta principal você muda no formulário da Conta da Ana. Toque em Editar.",
+        {"of": "conta", "id": conta["id"], "removing": False},
+    )
+    assert (await contas(ana))["contas"] == [conta]
+
+
+# --- a new cartão ----------------------------------------------------------------------------------------
+
+
+async def test_a_cartao_is_registered_under_the_conta_of_its_bank(casa, ana, bruno):
+    await made(ana, name="Conta do Sol", bank="Banco Sol", number="1")
+    conta = await made(ana)
+    await asks(casa, ana, "cadastra o cartão do Banco Lua, fecha dia 3 e vence dia 10", "save_account", **CARD)
+    [cartao] = await cards(bruno)
+    assert (cartao["name"], cartao["conta"], cartao["closes"], cartao["due"], cartao["digits"]) == ("Banco Lua", conta["id"], 3, 10, [])
+    assert await last(bruno) == (
+        "✅ Cartão cadastrado: Banco Lua, fecha no dia 3 e vence no dia 10, pago pela Conta da Ana. Para completar com os finais, toque em Editar.",
+        {"of": "cartao", "id": cartao["id"], "removing": False},
+    )
+
+
+async def test_the_last_four_that_somebody_says_are_registered(casa, ana):
+    await made(ana)
+    await asks(casa, ana, "cadastra o cartão do Banco Lua, final 1234, fecha dia 3 e vence dia 10", "save_account", **CARD | {"digits": "1234"})
+    [cartao] = await cards(ana)
+    assert [(one["digits"], one["use"], one["person"]) for one in cartao["digits"]] == [("1234", "holder", 1)]
+    assert (await last(ana))[0].endswith("pago pela Conta da Ana. Final 1234.")
+
+
+@pytest.mark.parametrize("said", ["o cartão", "o cartão 5105 1051 0510 1234", "o cartão 5105105105101234", "o cartão 5105-1051-0510-1234"])
+async def test_and_never_out_of_a_whole_number(casa, ana, said):
+    await made(ana)
+    await asks(casa, ana, f"cadastra {said} do Banco Lua, fecha dia 3 e vence dia 10", "save_account", **CARD | {"digits": "1234"})
+    assert "Leave `digits` out" in refused(casa) and await cards(ana) == []
+
+
+async def test_what_a_cartao_lacks_is_asked_for_all_at_once(casa, ana):
+    await made(ana)
+    await made(ana, name="Conta do Sol", bank="Banco Sol", number="1")
+    await asks(casa, ana, "cadastra meu cartão Azul", "save_account", **CARD | {"name": "Azul", "paid_by": "Conta do Sol"})
+    error = refused(casa)
+    assert "which account pays it" in error and "the day its bill closes nor the day it is due" in error and await cards(ana) == []
+
+
+async def test_without_a_conta_there_is_none_to_pay_it(casa, ana):
+    await asks(casa, ana, "cadastra o cartão do Banco Lua, fecha dia 3 e vence dia 10", "save_account", **CARD)
+    assert "a card needs the account that pays it" in refused(casa) and await cards(ana) == []
+
+
+async def test_it_is_not_due_on_the_day_it_closes_nor_called_as_another(casa, ana):
+    conta = await made(ana)
+    await asks(casa, ana, "cadastra o cartão do Banco Lua, fecha dia 3 e vence dia 3", "save_account", **CARD | {"due": 3})
+    assert "not due on the day it closes" in refused(casa)
+    await card(ana, conta, "Banco Lua")
+    await asks(casa, ana, "cadastra o cartão do Banco Lua, fecha dia 3 e vence dia 10", "save_account", **CARD)
+    assert "one called 'Banco Lua' already" in refused(casa) and len(await cards(ana)) == 1
+
+
+async def test_the_first_one_takes_what_was_bought_without_a_cartao_and_says_so(casa, ana):
+    await made(ana)
+    await added(ana, method="credit_card")
+    await asks(casa, ana, "cadastra o cartão do Banco Lua, fecha dia 3 e vence dia 10", "save_account", **CARD)
+    assert "A compra no crédito que estava sem cartão agora está nele." in (await last(ana))[0]
+    assert (await cartoes(ana))["loose"] == 0
+
+
+# --- a change --------------------------------------------------------------------------------------------
+
+
+async def test_a_conta_changes_and_the_line_says_what_it_was_and_whose_principal_moved(casa, ana):
+    conta = await made(ana)
+    await made(ana, name="Conta do Sol", bank="Banco Sol", number="1")
+    await asks(casa, ana, "a conta da Ana é poupança, e é do Bruno também", "save_account", what="account", change="Conta da Ana", kind="savings", owners=["Ana", "Bruno"])
+    assert await last(ana) == (
+        "✅ Conta alterada: Conta da Ana. Tipo: antes Conta corrente, agora Poupança. De quem é: antes Ana, agora Ana e Bruno."
+        " A conta principal de Ana agora é “Conta do Sol”.",
+        {"of": "conta", "id": conta["id"], "removing": False},
+    )
+    await asks(casa, ana, "a conta da Ana é poupança", "save_account", what="account", change="Conta da Ana", kind="savings")
+    assert "it is so already" in refused(casa)
+    assert (await contas(ana))["contas"][0]["revision"] == conta["revision"] + 1
+
+
+async def test_nobody_is_taken_off_a_conta_without_a_word(casa, ana):
+    await made(ana, name="Conta da casa", owners=[1, 2])
+    await asks(casa, ana, "a conta da casa agora se chama Contas", "save_account", what="account", change="Conta da casa", name="Contas", owners=["Ana"])
+    assert "take Bruno off it" in refused(casa) and await names(ana) == ["Conta da casa"]
+    await asks(casa, ana, "a conta da casa agora é só minha", "save_account", what="account", change="Conta da casa", owners=["Ana"])
+    assert (await contas(ana))["contas"][0]["owners"] == [1]
+
+
+async def test_a_cartao_changes_and_keeps_the_digits_it_has(casa, ana):
+    conta = await made(ana)
+    sol = await made(ana, name="Conta do Sol", bank="Banco Sol", number="1")
+    await card(ana, conta, digits=[{"digits": "1234", "use": "holder", "person": 1}])
+    await asks(casa, ana, "o Lua Azul agora vence dia 20 e quem paga é a do Banco Sol, tem também o final 5678", "save_account", what="card", change="Lua Azul", due=20, paid_by="Banco Sol", digits="5678")
+    assert (await last(ana))[0] == (
+        "✅ Cartão alterado: Lua Azul. Vence no dia: antes 17, agora 20. Conta que paga: antes Conta da Ana, agora Conta do Sol."
+        " Finais: antes 1234, agora 1234 e 5678. As faturas que já fecharam ficam como estão."
+    )
+    [now] = await cards(ana)
+    assert (now["closes"], now["due"], now["conta"], [one["digits"] for one in now["digits"]]) == (10, 20, sol["id"], ["1234", "5678"])
+    await asks(casa, ana, "muda o vencimento do Lua Azul", "save_account", what="card", change="Lua Azul", due=25)
+    assert "that due day" in refused(casa)
+
+
+async def test_which_of_two_is_asked(casa, ana):
+    await made(ana)
+    await made(ana, name="Reserva", kind="savings", number="1")
+    await asks(casa, ana, "a do Banco Lua agora chama Lua", "save_account", what="account", change="Banco Lua", name="Lua")
+    assert "it may be any of 'Conta da Ana', 'Reserva'" in refused(casa).replace('"', "'")
+
+
+# --- removing --------------------------------------------------------------------------------------------
+
+
+async def test_a_conta_and_a_cartao_are_removed_with_the_button_alone(casa, ana, bruno):
+    conta = await made(ana)
+    await card(ana, conta)
+    await asks(casa, ana, "tira a conta da Ana", "offer_removal", what="account", name="Conta da Ana")
+    assert "this account pays" in refused(casa) and "Lua Azul" in refused(casa) and (await items(ana))[-1]["opens"] is None
+
+    [cartao] = await cards(ana)
+    await asks(casa, ana, "tira o cartão Lua Azul", "offer_removal", what="card", name="Lua Azul")
+    assert await last(bruno) == ("Remover o cartão Lua Azul?", {"of": "cartao", "id": cartao["id"], "removing": True})
+    assert len(await cards(ana)) == 1
+    await bruno.post(f"/api/cartoes/{cartao['id']}/remove", json={"revision": cartao["revision"]})
+    assert await last(ana) == ("Bruno removeu o cartão Lua Azul.", None)
+
+    await asks(casa, ana, "tira a conta da Ana", "offer_removal", what="account", name="Conta da Ana")
+    assert await last(bruno) == ("Remover a Conta da Ana?", {"of": "conta", "id": conta["id"], "removing": True})
+    assert await names(ana) == ["Conta da Ana"]
+    assert (await remove(ana, conta)).status_code == 200
+    assert await last(ana) == ("Ana removeu a Conta da Ana.", None)
+
+
+async def test_there_is_no_button_for_one_that_is_not_there(casa, ana):
+    for what in ("account", "card"):
+        await asks(casa, ana, "tira isso", "offer_removal", what=what, name="Banco Lua")
+        assert "registered yet" in refused(casa) and (await items(ana))[-1]["opens"] is None
+
+
+async def test_somebody_who_has_the_form_open_is_told_of_the_change(casa, ana, bruno):
+    conta = await made(ana)
+    await asks(casa, ana, "a conta da Ana agora chama Salário", "save_account", what="account", change="Conta da Ana", name="Salário")
+    assert (await change(bruno, conta, bank="Banco Sol")).status_code == 409
+
+
+async def test_nothing_is_registered_in_the_turn_that_asks(casa, ana):
+    calls = ("ask_question", {"question": "É corrente ou poupança?"}), ("save_account", LUA)
+    await told(casa, ana, "cadastra a conta corrente do Banco Lua", use(*calls))
+    assert await names(ana) == []

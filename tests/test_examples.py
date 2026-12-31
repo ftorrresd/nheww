@@ -602,7 +602,7 @@ AS_IT_SHOULD = {
         use(("get_figures", {"period": "2026-03", "categories": ["Restaurantes"]})), say("Restam <b>R$ 748,60</b> da cota de Restaurantes e Delivery neste mês, Ana."),
         use(("get_figures", {"period": "2026-03", "categories": ["Mercado"]})), say("Não há cota para o mercado. Neste mês, vocês gastaram <b>R$ 398,70</b> com ele."),
     ],
-    "done-by-people": [say("As contas são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Os cartões são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Só vocês desfazem uma conferência, Bruno: é na página dela, em Desfazer conferência.")],
+    "done-by-people": [say("Só vocês desfazem uma conferência, Bruno: é na página dela, em Desfazer conferência.")],
     "which-card": [
         use(record(80, "Posto Boa Rota", "credit_card", "Transporte")),
         use(("ask_question", {"question": "A gasolina foi em qual cartão, Ana?", "options": ["Lua Azul", "Folha Verde", "Outro cartão"], "transaction_id": 1})), say("-"),
@@ -623,7 +623,7 @@ AS_IT_SHOULD = {
         use(("update_transaction", {"transaction_id": 2, "account": "Conta da casa"})), say("-"),
         use(("record_transaction", {"kind": "expense", "amount": 30, "description": "Café", "counterparty": "Café Aurora", "category": "Restaurantes", "method": "pix"})), say("-"),
         say("É a Conta da Ana, no Banco Lua."),
-        say("Quem troca são vocês, Ana: é no menu, em Contas e cartões, tocando em Editar na Conta da casa."),
+        use(("save_account", {"what": "account", "change": "Conta da casa", "open_form": True})), say("-"),
     ],
     "reimbursed-by-the-employer": [
         use(record(60, "Horizonte Azul", "pix", None, kind="income")), say("-"),
@@ -658,6 +658,25 @@ AS_IT_SHOULD = {
         use(("offer_removal", {"what": "cota", "name": "Restaurantes"})), say("Para remover, é só confirmar abaixo, Ana."),
         use(("offer_removal", {"what": "meta", "name": "Geladeira"})), say("Para remover, é só confirmar abaixo, Bruno."),
     ],
+    "account-and-its-card": [
+        use(("save_account", {"what": "account", "bank": "Banco Lua", "kind": "checking"})), say("-"),
+        use(("save_account", {"what": "card", "name": "Banco Lua", "closes": 3, "due": 10})), say("-"),
+        use(("save_account", {"what": "card", "change": "Banco Lua", "due": 12})), say("-"),
+    ],
+    "account-lacks-its-type": [
+        use(("ask_question", {"question": "Essa conta é de que tipo, Bruno?", "options": ["Corrente", "Poupança", "Investimento"]})),
+        use(("save_account", {"what": "account", "bank": "Banco Sol", "kind": "savings"})), say("-"),
+        use(("save_account", {"what": "account", "change": "Banco Sol", "open_form": True})), say("-"),
+    ],
+    "card-lacks-its-days": [
+        use(("ask_question", {"question": "Em que dia a fatura fecha e em que dia ela vence, Ana?"})),
+        use(("save_account", {"what": "card", "name": "Lua Azul", "closes": 20, "due": 27, "digits": "4321"})), say("-"),
+    ],
+    "account-that-pays-a-card": [
+        use(("offer_removal", {"what": "account", "name": "Conta da casa"})), say("A Conta da casa paga o cartão Lua Azul, Ana. Primeiro passe o cartão para outra conta ou remova o cartão."),
+        use(("offer_removal", {"what": "card", "name": "Lua Azul"})), say("Para remover, é só confirmar abaixo, Ana."),
+    ],
+    "opening-an-account-is-only-talk": [use(("stay_quiet", {})), use(("stay_quiet", {}))],
     "spending-less-is-only-talk": [use(("stay_quiet", {})), use(("stay_quiet", {})), use(("stay_quiet", {}))],
     "meta": [
         use(("save_meta", {"name": "Reforma do banheiro", "amount": 2400, "until": "2026-09-30"})), say("-"),

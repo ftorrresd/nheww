@@ -1,6 +1,6 @@
 """What people said in so many words. The model tells what somebody asks for, and may be wrong: it may take a wish for an
 order, or give a limit that nobody said. So before something of the casa's is created or changed because somebody asked
-for it (a cota, a fixo, a meta), the figures the model gives are looked for here.
+for it (a cota, a fixo, a meta, a conta, a cartão), the figures the model gives are looked for here.
 
 `Words` is made of what people wrote or spoke in a conversation, and the answers they gave in it (Store.said_by_people):
 never of a file that came with it, nor of a memória.
@@ -9,7 +9,7 @@ never of a file that came with it, nor of a memória.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from .text import normalize, parse_amount
 
@@ -77,6 +77,14 @@ class Words:
     def day(self, day: int) -> bool:
         """Did somebody say this day of the month, or name it otherwise ("no fim do mês")?"""
         return day * 100 in self._figures or bool(_SOME_DAY.search(self._said))
+
+    def any(self, names: Iterable[str]) -> bool:
+        return any(map(self.has, names))
+
+    def ending(self, digits: str) -> bool:
+        """Did somebody say these last four of a card? Not when they are a part of a longer number."""
+        alone = rf"(?<!\d)(?<!\d[.-])(?<!\d{{4}} ){digits}(?!\d|[.-]\d| \d{{4}})"
+        return bool(re.search(alone, self._said))
 
     def has(self, name: str) -> bool:
         words = re.findall(r"[^\W_]+", normalize(name))

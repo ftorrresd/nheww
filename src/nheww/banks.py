@@ -68,6 +68,12 @@ def known(name: str) -> str | None:
     return next((names[0] for names in _ALL if any(same(name, one) for one in names)), None)
 
 
+def names_of(name: str) -> tuple[str, ...]:
+    """All that people may call this bank by: "Banco Lua" and "lua"."""
+    its = next((names for names in _ALL if any(same(name, one) for one in names)), ())
+    return (name, _bare(name), *its)
+
+
 def code_of(name: str) -> str:
     """The code that the files of this bank have, or "" when it is not here."""
     every = (*BANKS.items(), *BRANDS.items())

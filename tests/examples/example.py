@@ -200,6 +200,23 @@ class FixoIs:
 
 
 @dataclass(frozen=True)
+class AccountIs:
+    name: Any
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class CardIs:
+    name: Any
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class FormOffered:
+    about: str
+
+
+@dataclass(frozen=True)
 class RemovalOffered:
     said: str
 
@@ -215,7 +232,7 @@ class Either:
 
 
 Expected = (
-    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Downloaded | Settled | MetaIs | CotaIs | FixoIs | RemovalOffered | Nothing | Either
+    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Downloaded | Settled | MetaIs | CotaIs | FixoIs | AccountIs | CardIs | FormOffered | RemovalOffered | Nothing | Either
 )
 
 
@@ -335,6 +352,21 @@ def fixo_is(name: Any, **fields: Any) -> FixoIs:
     """This fixo was created or changed, at once: its `amount`, `day`, `kind`, `counterparty` and `category` from the last
     of its changes on. What is left out is not checked."""
     return FixoIs(name, fields)
+
+
+def account_is(name: Any, **fields: Any) -> AccountIs:
+    """This conta was registered or changed, at once: its `bank`, `kind`, `owners` ("Ana, Bruno"), `agency` and `number`."""
+    return AccountIs(name, fields)
+
+
+def card_is(name: Any, **fields: Any) -> CardIs:
+    """Likewise this cartão: its `closes`, `due`, `account` and `digits`."""
+    return CardIs(name, fields)
+
+
+def form_offered(about: str) -> FormOffered:
+    """Nothing was changed, and a line opens the form of the conta or the cartão of this name."""
+    return FormOffered(about)
 
 
 def removal_offered(said: str) -> RemovalOffered:

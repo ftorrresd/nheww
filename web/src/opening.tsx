@@ -5,7 +5,9 @@
 // Another kind of thing gets a row in FORMS, and its form.
 import type { JSX } from "preact";
 import type { Opens } from "./api-types";
+import { CartaoDialog } from "./cartoes";
 import { CategoryOpened } from "./categories";
+import { ContaDialog } from "./contas";
 import { CotaDialog } from "./cotas";
 import { FixoOpened } from "./fixos";
 import type { OpenedProps } from "./form";
@@ -18,6 +20,8 @@ const FORMS: Partial<Record<Opens["of"], { the: string; Form: (props: OpenedProp
   cota: { the: "a cota", Form: ({ id, ...rest }) => <CotaDialog which={id} {...rest} /> },
   meta: { the: "a meta", Form: ({ id, ...rest }) => <MetaDialog which={id} {...rest} /> },
   fixo: { the: "o fixo", Form: FixoOpened },
+  conta: { the: "a conta", Form: ({ id, ...rest }) => <ContaDialog which={id} complete {...rest} /> },
+  cartao: { the: "o cartão", Form: ({ id, ...rest }) => <CartaoDialog which={id} complete {...rest} /> },
 };
 
 /** The button under a line. */

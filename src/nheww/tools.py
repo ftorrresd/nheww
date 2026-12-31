@@ -5,9 +5,9 @@ an error message it can correct, and every call (good or bad) is written to the 
 
 Nothing here destroys anything. An entry is excluded by a person, in the app (exclusion.py, which
 nothing here imports): offer_exclusion only puts the entry in the conversa with the button. Likewise two categories
-are merged by a person, and a category, a cota or a meta is removed and a fixo ended by one (categories.py, ending.py):
+are merged by a person, and a category, a cota, a meta, a conta or a cartão is removed and a fixo ended by one (categories.py, ending.py):
 offer_removal puts the button there.
-What the casa keeps (categories, cotas, fixos, metas) nheww creates and changes for whoever asks (save_*). What is
+What the casa keeps (categories, cotas, fixos, metas, contas, cartões) nheww creates and changes for whoever asks (save_*). What is
 created has only what people said (Toolbox._refuse_guess, asked.py), and each leaves a line in the conversa that says
 what it was before and opens its form (Toolbox._kept).
 An entry gets no category that is not on the list unless one of them chose it.
@@ -26,7 +26,7 @@ import inspect
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -41,13 +41,25 @@ from pydantic import (
     WithJsonSchema,
 )
 
-from . import cotas, downloading, filing, fixos, keeping, metas, previstos, refunding
+from . import (
+    banks,
+    cartoes,
+    contas,
+    cotas,
+    downloading,
+    filing,
+    fixos,
+    keeping,
+    metas,
+    previstos,
+    refunding,
+)
 from .ahead import Ahead, InMonth, Outlook
 from .asked import Words
-from .cartoes import Cartao, Cartoes, Fatura
+from .cartoes import Cartao, Cartoes, Digits, Fatura
 from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
-from .contas import Contas
+from .contas import Conta, Contas
 from .cotas import MAX_NAME as MAX_COTA
 from .cotas import Cota, Cotas, Use
 from .db import QueryRejected
@@ -84,6 +96,7 @@ from .text import (
     amount_error,
     amount_shown,
     before_and_after,
+    called,
     fmt_cents,
     normalize,
     parcelas_shown,
@@ -750,11 +763,41 @@ already count."""
     )
 
 
+class SaveAccount(Args):
+    """Registers a bank account or a credit card of theirs, or changes one (pass only what changes). Only when somebody asks \
+for it. The agência and the number of an account are never passed, nor asked for."""
+
+    what: Literal["account", "card"]
+    change: str | None = Field(None, description="The one to change, as listed. Empty = a new one.")
+    open_form: bool = Field(
+        False,
+        description="With `change`: only shows the line that opens its form, for what is changed there: the agência, the "
+        "number, the principal account.",
+    )
+    name: str | None = Field(
+        None, min_length=1, max_length=40, description="Only if they said how to call it."
+    )
+    bank: str | None = Field(None, min_length=1, max_length=80, description="Of an account.")
+    kind: contas.Kind | None = Field(None, description="Of an account.")
+    owners: list[str] = Field(
+        default_factory=list,
+        description="Of an account: all the people it is of. Empty for a new one = whoever asks.",
+    )
+    paid_by: str | None = Field(
+        None, description="Of a card: the account that pays its bill, as listed, if they said."
+    )
+    closes: int | None = Field(None, ge=1, le=31, description="Of a card: the day of the month.")
+    due: int | None = Field(None, ge=1, le=31, description="Likewise.")
+    digits: str | None = Field(
+        None, pattern=r"^[0-9]{4}$", description="The last four of a card, only if they said them."
+    )
+
+
 class OfferRemoval(Args):
-    """Shows in the chat the button that removes a category, a cota or a meta, merges a category into another, or ends a \
+    """Shows in the chat the button that removes a category, a cota, a meta, an account or a card, merges a category into another, or ends a \
 fixo. It does nothing by itself: only a person can, by pressing it."""
 
-    what: Literal["category", "cota", "meta", "fixo"]
+    what: Literal["category", "cota", "meta", "fixo", "account", "card"]
     name: str = Field(
         description='As it is listed; of a cota, its name or a category in it; of a fixo, its number, "F2".'
     )
@@ -955,6 +998,7 @@ _TOOLS: dict[str, type[Args]] = {
     "save_fixo": SaveFixo,
     "dismiss_previsto": DismissPrevisto,
     "save_meta": SaveMeta,
+    "save_account": SaveAccount,
     "offer_removal": OfferRemoval,
     "move_meta_money": MoveMetaMoney,
     "correct_meta_money": CorrectMetaMoney,
@@ -982,6 +1026,7 @@ _ORDERS = (
     "offer_removal",
     "dismiss_previsto",
     "save_meta",
+    "save_account",
     "move_meta_money",
     "correct_meta_money",
     "remember",
@@ -989,7 +1034,35 @@ _ORDERS = (
 
 # What lasts, or is not seen under the answer, is not done from a message that brings a file.
 # (A fixo that is not there yet can be offered: the button waits for a person.)
-_NOT_WITH_A_FILE = ("remember", "save_category", "save_cota", "save_meta", "dismiss_previsto")
+_NOT_WITH_A_FILE = (
+    "remember",
+    "save_category",
+    "save_cota",
+    "save_meta",
+    "save_account",
+    "dismiss_previsto",
+)
+
+# What nheww never asks for in the conversa: the agência, the number of a conta, the digits of a cartão.
+_ASKS_NUMBERS = re.compile(
+    r"\bagencia\b(?! de )|\bdigitos\b|\bnumeros? d\w+ (\w+ )?(conta|cartao)\b|\bfina(l|is) d\w+ (\w+ )?cart"
+)
+# What may be one of them, in what the model passed.
+_LONG_NUMBER = re.compile(r"\d(?:[ ./-]?\d){3,}(?:-?[xX]\b)?")
+_LONGER_NUMBER = re.compile(r"\d(?:[ ./-]?\d){4,}")  # than the last four of a card
+# By which words somebody says what kind of conta it is.
+_KIND_SAID = {
+    "checking": ("corrente", "cc", "c/c"),
+    "savings": ("poupança",),
+    "investment": ("investimento", "investimentos", "investir", "corretora"),
+}
+_KIND_NAMES = {
+    "checking": "Conta corrente",
+    "savings": "Poupança",
+    "investment": "Conta de investimento",
+}
+# And that it is of more than one person.
+_OF_BOTH = ("nossa", "nosso", "conjunta", "dois", "duas", "gente", "casa", "casal", "juntos")
 
 _ENTRY_NUMBERS = re.compile(
     r"(?:#|\b(?:lançamentos?|números?|n[ºo°]\.?)\s+#?)(\d+(?:(?:\s*,\s*|\s+e\s+)#?\d+)*)\b(?![.,]\d)",
@@ -1340,6 +1413,8 @@ class Toolbox:
         self.users = users
         self.ahead, self.cotas, self.cartoes = Ahead(store), Cotas(store), Cartoes(store)
         self.contas = Contas(store)
+        # Called when a conta or a cartão is new: an extrato may wait for it (Engine.registered, card_registered).
+        self.registered: dict[str, Callable[[int], None]] = {}
         self.metas = metas.Metas(store)
         self.calls = 0
         self.refused = 0  # entries that were not recorded: the model was told what is wrong
@@ -1439,6 +1514,8 @@ class Toolbox:
         # (An entry, that is: a refused correction beside a question is what the question is about.)
         self.refused += not ok and name == "record_transaction"
         text = json.dumps(result, ensure_ascii=False, default=str)
+        if name == "save_account":  # audit_log gets no number of a conta
+            arguments = _LONG_NUMBER.sub("•••", arguments)
         try:
             logged = json.loads(arguments or "{}")
         except ValueError:
@@ -2423,8 +2500,8 @@ class Toolbox:
         today = self.run.written_at.date()
         if not (cartoes := self.cartoes.all()):
             raise StoreError(
-                "No card is registered, so there are no bills to show. The people register one "
-                'themselves, under "Contas e cartões" in the menu: say so.'
+                "No card is registered, so there are no bills to show: say so. save_account registers one, when they ask "
+                "for it."
             )
         if a.card is not None:
             named = self.cartoes.named(a.card)
@@ -2483,6 +2560,13 @@ class Toolbox:
             and await self.store.get_transaction(a.transaction_id) is None
         ):
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
+        about_money = a.entry is not None or a.pending or a.transaction_id is not None
+        if not about_money and _ASKS_NUMBERS.search(normalize(a.question)):
+            raise StoreError(
+                "Nothing was asked: the agência, the number of an account and the digits of a card are never asked for in "
+                "the chat. Register it without them: its line opens the form, where they are written. Ask only for what "
+                "else is missing."
+            )
         options = list(a.options)
         if a.new_category is not None:
             if there := self.store.find_category(a.new_category):
@@ -3186,6 +3270,17 @@ class Toolbox:
         elif a.what == "cota":
             cota = self._cota(a.name)
             of, said = Opens("cota", cota.id), f"Remover a {cota.called}?"
+        elif a.what == "account":
+            conta = self._conta_named(a.name)
+            if pays := self.contas.pays(conta.id):
+                raise StoreError(
+                    f"Nothing was done, and there is no button: this account pays {_quoted(pays)}. Say so, with the names: "
+                    "first each card goes to another account, or is removed."
+                )
+            of, said = Opens("conta", conta.id), f"Remover a {called('conta', conta.name)}?"
+        elif a.what == "card":
+            cartao = self._cartao_named(a.name)
+            of, said = Opens("cartao", cartao.id), f"Remover o {called('cartão', cartao.name)}?"
         else:
             meta = self._meta(a.name)
             of, said = Opens("meta", meta.id), f"Remover a meta {meta.name}?"
@@ -3212,6 +3307,318 @@ class Toolbox:
             "status": "The system says so in the chat.",
             "your_reply": "One short sentence that says so." if self.run.awaited else '"-"',
         }
+
+    # --- contas and cartões ------------------------------------------------------------------------
+
+    def _conta_named(self, said: str) -> Conta:
+        """The only one that can be meant."""
+        found = self.contas.meant(said, self.run.user.id)
+        if len(found) == 1:
+            return found[0]
+        there = [one.name for one in found or self.contas.all()]
+        if not there:
+            raise StoreError("Nothing was done: they have no account registered yet.")
+        raise StoreError(
+            f"Nothing was done: {'it may be any of' if found else 'there is none like that. They are:'} {_quoted(there)}. "
+            "If their words do not tell which, ask with ask_question, with these names as options."
+        )
+
+    def _cartao_named(self, said: str) -> Cartao:
+        if (found := self.cartoes.named(said)) is not None:
+            return found
+        there = [one.name for one in self.cartoes.all()]
+        raise StoreError(
+            f"Nothing was done: it is none of the cards, or may be more than one. They are: {_quoted(there)}. If their "
+            "words do not tell which, ask with ask_question, with these names as options."
+            if there
+            else "Nothing was done: they have no card registered yet."
+        )
+
+    async def _save_account(self, a: SaveAccount) -> dict:
+        self._refuse_after_asking()
+        of_card = a.model_fields_set & {"paid_by", "closes", "due", "digits"}
+        if a.what == "account" and of_card:
+            raise StoreError(f"Nothing was done: an account has no {', '.join(sorted(of_card))}.")
+        if a.what == "card" and a.model_fields_set & {"kind", "owners"}:
+            raise StoreError("Nothing was done: a card has no kind and no owners.")
+        number = _LONG_NUMBER if a.what == "account" else _LONGER_NUMBER
+        if any(number.search(one) for one in (a.name, a.bank) if one):
+            raise StoreError(
+                "Nothing was done: no number of an account or a card is kept from the chat. Pass the name and the bank "
+                "without it."
+            )
+        if a.open_form:
+            return self._show_form(a)
+        try:
+            with self.store.db.transaction():
+                if a.what == "account":
+                    return self._change_conta(a, a.change) if a.change else self._create_conta(a)
+                return self._change_cartao(a, a.change) if a.change else self._create_cartao(a)
+        except (contas.NameTaken, cartoes.NameTaken) as exc:
+            raise StoreError(
+                f"Nothing was done: there is one called {str(exc)!r} already. Say which there is. To change that one, pass it "
+                "in `change`. If they do want another, ask how to call it."
+            ) from exc
+        except contas.Registered as exc:
+            raise StoreError(f"Nothing was done: that would be {exc.name!r} again.") from exc
+        except cartoes.SameDay as exc:
+            raise StoreError(
+                "Nothing was done: a bill is not due on the day it closes. Say so, and ask for the two days."
+            ) from exc
+        except cartoes.DigitsTaken as exc:
+            raise StoreError(
+                f"Nothing was done: those digits are of the card {exc.cartao!r} already. Say so."
+            ) from exc
+
+    def _show_form(self, a: SaveAccount) -> dict:
+        if not a.change:
+            raise StoreError("Nothing was done: say in `change` which one it is.")
+        if a.what == "account":
+            conta = self._conta_named(a.change)
+            of = Opens("conta", conta.id)
+            said = f"Agência, número e conta principal você muda no formulário da {called('conta', conta.name)}."
+        else:
+            cartao = self._cartao_named(a.change)
+            of = Opens("cartao", cartao.id)
+            said = f"Os finais você escreve no formulário do {called('cartão', cartao.name)}."
+        self._put(OutRemoval(of, f"{said} Toque em Editar.", removing=False))
+        return {
+            "ok": True,
+            "status": "Nothing was changed. A line in the chat says that it is done in the form, and opens it.",
+            "your_reply": '"-": the line says it all.',
+        }
+
+    def _bank(self, a: SaveAccount) -> str:
+        """As people know it."""
+        return banks.known(a.bank or "") or " ".join((a.bank or "").split())
+
+    def _owners(self, names: Sequence[str], had: Sequence[User] = ()) -> list[User]:
+        """Whose somebody said it is: nobody else is put there, and nobody it `had` is lost without a word."""
+        owners, words = list(dict.fromkeys(map(self._person, names))), self._words()
+        unsaid = [
+            one.name
+            for one in owners
+            if one != self.run.user
+            and one not in had
+            and not words.any([one.name.split()[0], *_OF_BOTH])
+        ]
+        if unsaid:
+            self._refuse_guess([f"that it is of {' and '.join(unsaid)}"])
+        lost = [one.name for one in had if names and one not in owners]
+        if lost and not words.any([*(name.split()[0] for name in lost), "só", "apenas", "somente"]):
+            raise StoreError(
+                f"Nothing was changed: this would take {' and '.join(lost)} off it, of whom nobody spoke. Pass everybody "
+                "who has it."
+            )
+        return owners
+
+    def _is_named(self, conta: Conta) -> bool:
+        """Did somebody say this one? Of whoever has only one, "a minha" is it."""
+        mine = [one for one in self.contas.all() if self.run.user in one.owners]
+        return mine == [conta] or self._words().any(
+            [conta.name, *banks.names_of(conta.bank), *_KIND_SAID[conta.given.kind]]
+        )
+
+    def _create_conta(self, a: SaveAccount) -> dict:
+        words, bank = self._words(), self._bank(a)
+        unsaid = [] if bank and words.any(banks.names_of(bank)) else ["the bank"]
+        if a.kind is None or not words.any(_KIND_SAID[a.kind]):
+            unsaid.append("the type (corrente, poupança or investimento, as options)")
+        owners = self._owners(a.owners) or [self.run.user]
+        self._refuse_guess(unsaid)
+        assert a.kind  # noqa: S101 - refused above
+        whose = contas.listed([one.name for one in owners])
+        named = a.name if a.name and words.has(a.name) and not banks.same(a.name, bank) else None
+        there = self.contas.all()
+        if named is None:
+            for one in there:
+                same = banks.same(one.bank, bank) and one.given.kind == a.kind
+                if same and set(one.owners) == set(owners):
+                    raise contas.NameTaken(one.name)
+        taken = {normalize(one.name) for one in there}
+        choices = [bank, f"{_KIND_NAMES[a.kind]} {bank}", f"{_KIND_NAMES[a.kind]} {bank}, {whose}"]
+        name = named or next(
+            (one for one in choices if normalize(one) not in taken and len(one) <= 40), None
+        )
+        if name is None:
+            self._refuse_guess(["how it is to be called"])
+        given = contas.Given(
+            " ".join(str(name).split()), bank, a.kind, tuple(one.id for one in owners)
+        )
+        made = self.contas.add(given, self.run.user.id)
+        self._is_registered("conta", made.id)
+        parts = [] if banks.same(made.name, bank) else [bank]
+        line = f"Conta cadastrada: {', '.join([made.name, *parts, f'{_KIND_NAMES[a.kind].lower()} de {whose}'])}."
+        if made.principal_of:
+            line += f" É a principal de {contas.listed([one.name for one in made.principal_of])}."
+        line += " Para completar com a agência e o número, toque em Editar."
+        self._kept(line, "conta", made.id)
+        return {"ok": True, "account": made.name, **IN_THE_LINE}
+
+    def _is_registered(self, what: str, number: int) -> None:
+        if tell := self.registered.get(what):
+            tell(number)
+
+    def _change_conta(self, a: SaveAccount, which: str) -> dict:
+        was, words = self._conta_named(which), self._words()
+        unsaid = [] if a.name is None or words.has(a.name) else ["that name"]
+        bank = self._bank(a) if a.bank else was.bank
+        if not banks.same(bank, was.bank) and not words.any(banks.names_of(bank)):
+            unsaid.append("that bank")
+        if a.kind not in (None, was.given.kind) and not words.any(_KIND_SAID[a.kind]):
+            unsaid.append("that type")
+        self._refuse_guess(unsaid)
+        owners = self._owners(a.owners, was.owners) or was.owners
+        fields = {
+            "name": " ".join(a.name.split()) if a.name else was.name,
+            "bank": was.bank if banks.same(bank, was.bank) else bank,
+            "kind": a.kind or was.given.kind,
+            "owners": tuple(sorted(one.id for one in owners)),
+        }
+        # Nothing is written when it is so already: that is refused below, and the transaction undone.
+        moved = self.contas.change(was.id, was.revision, self.run.user.id, fields)
+        now = self.contas.one(was.id)
+
+        def people(one: Conta) -> str:
+            return contas.listed([who.name for who in one.owners])
+
+        changes = [
+            (label, before, after)
+            for label, before, after in (
+                ("Nome", was.name, now.name),
+                ("Banco", was.bank, now.bank),
+                ("Tipo", _KIND_NAMES[was.given.kind], _KIND_NAMES[now.given.kind]),
+                ("De quem é", people(was), people(now)),
+            )
+            if before != after
+        ]
+        self._refuse_same(changes, f"{was.name!r}, {was.bank}, {was.given.kind}, of {people(was)}")
+        if now.bank != was.bank:
+            self._is_registered("conta", now.id)
+        line = f"Conta alterada: {now.name}. {before_and_after(changes)}"
+        if came := [one.name for one in now.principal_of if one not in was.principal_of]:
+            line += f" Agora é a principal de {contas.listed(came)}."
+        if said := contas.moved_said(
+            [one for one in moved if one[1] is None or one[1].id != now.id], self.contas.all()
+        ):
+            line += f" {said}"
+        self._kept(line, "conta", now.id)
+        return {"ok": True, "account": now.name, **IN_THE_LINE}
+
+    def _pays(self, a: SaveAccount) -> Conta | None:
+        """The conta that pays a new cartão: the one they said, the only one there is, or the only one of its bank."""
+        there = self.contas.all()
+        if not there:
+            raise StoreError(
+                "Nothing was done: a card needs the account that pays it, and none is registered. Ask for the bank and the "
+                "type of that account, with whatever else is missing, and register the account first."
+            )
+        if len(there) == 1:
+            return there[0]
+        if said := a.paid_by or a.bank:
+            conta = self._conta_named(said)
+            if self._is_named(conta):
+                return conta
+        its = [
+            one
+            for one in there
+            if a.name and self._words().has(a.name) and banks.same(one.bank, a.name)
+        ]
+        return its[0] if len(its) == 1 else None
+
+    def _digits(self, digits: str | None, conta: Conta) -> tuple[Digits, ...]:
+        """Of whoever has the conta alone, or else of who says them."""
+        if digits is None:
+            return ()
+        if not self._words().ending(digits):
+            raise StoreError(
+                "Nothing was done: nobody said these last four by themselves. Leave `digits` out, and do not ask for them."
+            )
+        who = conta.owners[0] if len(conta.owners) == 1 else self.run.user
+        return (Digits(digits, "holder", who.id),)
+
+    def _create_cartao(self, a: SaveAccount) -> dict:
+        words, conta = self._words(), self._pays(a)
+        unsaid = [] if conta else ["which account pays it (the accounts as options)"]
+        unsaid += [] if a.closes and words.day(a.closes) else ["the day its bill closes"]
+        unsaid += [] if a.due and words.day(a.due) else ["the day it is due"]
+        self._refuse_guess(unsaid)
+        assert conta and a.closes and a.due  # noqa: S101 - refused above
+        name = " ".join(a.name.split()) if a.name and words.has(a.name) else conta.bank
+        if len(name) > 40:
+            self._refuse_guess(["how it is to be called"])
+        first, loose = not self.cartoes.all(), self.cartoes.loose()
+        made = self.cartoes.add(
+            name,
+            a.closes,
+            a.due,
+            self.run.user.id,
+            conta=conta.id,
+            digits=self._digits(a.digits, conta),
+            take=first,  # as the form has it, unless a person says otherwise
+        )
+        self._is_registered("cartao", made.id)
+        line = f"Cartão cadastrado: {made.name}, fecha no dia {a.closes} e vence no dia {a.due}, pago pela {called('conta', conta.name)}."
+        if a.digits:
+            line += f" Final {a.digits}."
+        if first and loose:
+            line += (
+                " A compra no crédito que estava sem cartão agora está nele."
+                if loose == 1
+                else f" As {loose} compras no crédito que estavam sem cartão agora estão nele."
+            )
+        if not a.digits:
+            line += " Para completar com os finais, toque em Editar."
+        self._kept(line, "cartao", made.id)
+        return {"ok": True, "card": made.name, **IN_THE_LINE}
+
+    def _change_cartao(self, a: SaveAccount, which: str) -> dict:
+        was, words = self._cartao_named(which), self._words()
+        conta = self._conta_named(a.paid_by) if a.paid_by else self.contas.one(was.conta)
+        unsaid = [] if a.name is None or words.has(a.name) else ["that name"]
+        unsaid += [] if conta.id == was.conta or self._is_named(conta) else ["that account"]
+        unsaid += [] if a.closes in (None, was.now.closes) or words.day(a.closes) else ["that day"]
+        unsaid += [] if a.due in (None, was.now.due) or words.day(a.due) else ["that due day"]
+        self._refuse_guess(unsaid)
+        new = a.digits and a.digits not in {one.digits for one in was.digits}
+        digits = (*was.digits, *self._digits(a.digits, conta)) if new else was.digits
+        name = " ".join(a.name.split()) if a.name else was.name
+        closes, due = a.closes or was.now.closes, a.due or was.now.due
+
+        def ends(those: Sequence[Digits]) -> str:
+            return contas.listed([one.digits for one in those]) if those else "nenhum"
+
+        changes = [
+            (label, before, after)
+            for label, before, after in (
+                ("Nome", was.name, name),
+                ("Fecha no dia", str(was.now.closes), str(closes)),
+                ("Vence no dia", str(was.now.due), str(due)),
+                ("Conta que paga", was.conta_name, conta.name),
+                ("Finais", ends(was.digits), ends(digits)),
+            )
+            if before != after
+        ]
+        self._refuse_same(
+            changes, f"{was.name!r}, closes on {closes}, due on {due}, paid by {was.conta_name!r}"
+        )
+        self.cartoes.change(
+            was.id,
+            was.revision,
+            self.run.user.id,
+            name=name,
+            closes=closes,
+            due=due,
+            conta=conta.id,
+            digits=digits if new else None,
+        )
+        if new:
+            self._is_registered("cartao", was.id)
+        line = f"Cartão alterado: {name}. {before_and_after(changes)}"
+        if (closes, due) != (was.now.closes, was.now.due):
+            line += " As faturas que já fecharam ficam como estão."
+        self._kept(line, "cartao", was.id)
+        return {"ok": True, "card": name, **IN_THE_LINE}
 
     # --- metas -------------------------------------------------------------------------------------
 

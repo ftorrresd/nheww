@@ -9,7 +9,7 @@ import { addConta, changeConta, contasNow, removeConta, unfit, why } from "./api
 import type { Contas, ContaShown, ContaTerms, Painel, PrincipalChoice, Proposed } from "./api-types";
 import { CartaoIn, Loose, type WhichCartao, withYear } from "./cartoes";
 import { Chips, changedMeanwhile, Field } from "./field";
-import { FilledIn, Frame, Gone, Loading, useAsBegun, useProposed, useTyped, whyOf } from "./form";
+import { FilledIn, Frame, Gone, Loading, useAsBegun, useAtEmpty, useProposed, useTyped, whyOf } from "./form";
 import type { Panel } from "./painel";
 
 const names = new Intl.ListFormat("pt-BR");
@@ -108,14 +108,16 @@ const whose = ({ kind, owners, holders }: ContaShown) =>
 // --- the form ----------------------------------------------------------------------------------------------------
 
 interface DialogProps {
-  me: number;
+  me?: number; // whose a new one is, until they say another
   panel: Panel;
   which: WhichConta;
+  remove?: boolean; // it opens at the question whether to remove it
+  complete?: boolean; // it opens at the first field that is empty
   onClose: (gone: boolean) => void; // `gone`: with its conta, what it was opened from goes too
 }
 
-export function ContaDialog({ me, panel, which, onClose }: DialogProps) {
-  const [removing, setRemoving] = useState(false);
+export function ContaDialog({ me, panel, which, remove = false, complete = false, onClose }: DialogProps) {
+  const [removing, setRemoving] = useState(remove);
   const dialog = useRef<HTMLDialogElement>(null);
   const removed = useRef(false);
   const { begun, seen } = useAsBegun(panel.contas);
@@ -133,6 +135,8 @@ export function ContaDialog({ me, panel, which, onClose }: DialogProps) {
   const now = seen && find(seen);
   const gone = !!begun && typeof which === "number" && !now;
   if (gone) removed.current = true;
+  const empty = now && (["agency", "number"] as const).find((name) => !now[name]);
+  useAtEmpty(dialog, !!begun && !!now, complete && !remove && empty ? `[name=${empty}]` : undefined);
   let title = typeof which === "number" ? "Editar conta" : "Nova conta";
   if (removing && now) title = `Remover “${now.name}”?`;
   return (
@@ -214,7 +218,7 @@ function said(says?: Proposed): Partial<Values> {
 }
 
 interface FormProps {
-  me: number;
+  me?: number;
   list: Contas;
   extrato?: number; // that waits for this new one, and what it says of it
   says?: Proposed;
@@ -229,7 +233,7 @@ interface FormProps {
 function ContaForm({ me, list, extrato, says, base, begun, onLearn, onDone, onCancel, children }: FormProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const none: Values = { name: "", bank: "", kind: "checking", owners: String(me), principal: "", agency: "", number: "", holders: "" };
+  const none: Values = { name: "", bank: "", kind: "checking", owners: String(me ?? ""), principal: "", agency: "", number: "", holders: "" };
   const [is, was] = [base ? values(base) : none, begun ? values(begun) : none];
   const { value, changed, wrong, setWrong, busy, setBusy, form, type, errorOf, settled, theirs } = useTyped("conta", is, was, said(says));
   const owners = numbers(value.owners);
@@ -291,6 +295,7 @@ function ContaForm({ me, list, extrato, says, base, begun, onLearn, onDone, onCa
     <div class="field">
       <Field
         label={LABELS[name]}
+        name={name}
         value={value[name]}
         onValue={type(name)}
         input={name === "name" ? input : { current: null }}

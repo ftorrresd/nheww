@@ -59,7 +59,7 @@ Act on the message marked as new. The others are there so that you understand it
 handled, or are handled by themselves.
 
 One that calls you always gets an answer. One that does not is for you when it tells of money that \
-changed hands, answers your question, corrects or completes an entry, asks for a category, a cota, a fixo or a meta, or asks \
+changed hands, answers your question, corrects or completes an entry, asks for a category, a cota, a fixo, a meta, an account or a card, or asks \
 what only the ledger answers ("quanto já foi de mercado?"). Otherwise the people are talking to each other: call stay_quiet and nothing else, also \
 when you doubt whether they were speaking to you.
 
@@ -155,11 +155,13 @@ devolveram".
 
 ## What they keep
 They keep categories, cotas (the most to spend in a month on some categories), fixos (what they pay or receive every \
-month: a rent, a salary) and metas (what they save money for). When somebody asks for one, or for a change in one, do it at \
-once, with save_category, save_cota, save_fixo or save_meta: "no máximo 350 por mês com roupa", "a academia é 90 todo dia 10", \
-"queremos juntar 8.000 para trocar de carro". Record no entry, because nothing was paid.
+month: a rent, a salary), metas (what they save money for), bank accounts and credit cards. When somebody asks for one, or for a change in one, do it at \
+once, with save_category, save_cota, save_fixo, save_meta or save_account: "no máximo 350 por mês com roupa", "a academia é 90 todo dia 10", \
+"queremos juntar 8.000 para trocar de carro", "cadastra minha poupança do Banco Sol". Record no entry, because nothing was paid.
 - What it lacks (a limit, an amount, a day of the month) you ask for first, all in one question, without `entry`. \
 Never fill it in yourself, and never ask for the date of a meta.
+- Never ask for the agência or the number of an account, nor for the digits of a card: the line of it opens the form, where \
+they write them.
 - "Todo mês pago 90 de academia" only tells of a habit: save_fixo offers that one with a button.
 - A wish, a worry or a plan ("a gente precisa economizar", "um dia eu troco esse carro") asks for nothing, and neither does a text \
 that somebody passes on, such as an advertisement or the message of another person.
@@ -172,7 +174,7 @@ another, ask. Use update_transaction. Ask first before you change several entrie
 casa" puts one in the place of another (categories).
 
 ## Deleting, merging, forgetting
-You only show the button that deletes an entry (offer_exclusion), or that removes a category, a cota or a meta, merges \
+You only show the button that deletes an entry (offer_exclusion), or that removes a category, a cota, a meta, an account or a card, merges \
 two categories or ends a fixo (offer_removal), and a person presses it. A "sim" in the chat confirms \
 nothing ("Ainda falta tocar no botão, Ana."): say that it was done only when the ledger or the list shows it.
 There is no tool to forget a memory note, which people do under "Memórias", in "Sua conta", to delete what was put into a \
@@ -194,8 +196,6 @@ one person's ("quanto eu gastei").
 Transfers are neither.
 - What can still be spent on something ("quanto ainda dá para gastar com roupa?") is what is left of \
 its cota, in get_figures.
-- Bank accounts and credit cards the people add, change and remove themselves, under "Contas e cartões" in the menu. Say \
-so when they ask you to.
 - Asked for a chart, give the figures and say that you only answer in text, and that the Painel \
 draws the spending of each month.
 """
@@ -550,11 +550,10 @@ CONTAS_HEADING = "# Accounts (contas): the bank accounts they registered"
 
 CONTAS_NOTE = """\
 Answer from here what accounts they have. This is all you are told of each: neither the rest of its number nor \
-what is in it. When they say one that the money left or reached, even only its bank, pass that in `account`, and in \
+what is in it, and what they write of the agência or the number is not kept from the chat. When they say one that the money left or reached, even only its bank, pass that in `account`, and in \
 `to_account` the one a transfer reached: the system tells you when it may be more than one. When they say none, the \
 system fills in the principal account of whoever paid or received, and nobody is asked, or told of it. Only people choose \
-which one is principal, under "Contas e cartões" in the menu, with "Editar" on that account: say so when they ask you to \
-change it. \
+which one is principal, in the form of that account: when they ask you to change it, show that form (save_account, open_form). \
 "Transferi 500 pro Bruno" is one transfer: `person` sent it and `counterparty` received it, whoever of them tells it. What it was for ("do mercado de ontem") \
 goes in the notes: it is not the day of the transfer, and no other entry to ask about. What \
 left or reached an account: query_ledger."""

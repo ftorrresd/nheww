@@ -45,6 +45,20 @@ export function Frame({ dialog, title, step, onClose, children }: FrameProps) {
   );
 }
 
+/** Of a form that a line of the conversa opened, to be completed: it begins at the first of these that is empty.
+ * `ready`: the fields are there. */
+export function useAtEmpty(dialog: RefObject<HTMLDialogElement | null>, ready: boolean, empty: string | undefined) {
+  const begun = useRef(false);
+  useEffect(() => {
+    if (!ready || begun.current) return;
+    begun.current = true;
+    const field = empty && dialog.current!.querySelector<HTMLElement>(empty);
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: "center" });
+  });
+}
+
 /** Until there is something to fill in: what went wrong, and what can be done about it. */
 export function Loading({ error, onRetry, onClose }: { error: string; onRetry: () => void; onClose: () => void }) {
   return (

@@ -24,7 +24,7 @@ import type {
 import { REAIS } from "./amount";
 import type { Editable } from "./entry";
 import { changedMeanwhile, Field } from "./field";
-import { FilledIn, Frame, Gone, Loading, useAsBegun, useProposed, useTyped, whyOf } from "./form";
+import { FilledIn, Frame, Gone, Loading, useAsBegun, useAtEmpty, useProposed, useTyped, whyOf } from "./form";
 import { Icon } from "./icons";
 import { inOnePiece } from "./links";
 import { cameBack, type Panel, positive } from "./painel";
@@ -354,11 +354,13 @@ export const sentCartao = (value: string) => (value === "" || value === OTHER ? 
 interface DialogProps {
   panel: Panel;
   which: WhichCartao;
+  remove?: boolean; // it opens at the question whether to remove it
+  complete?: boolean; // it opens at the first field that is empty
   onClose: (gone: boolean) => void; // `gone`: with its cartão, what it was opened from goes too
 }
 
-export function CartaoDialog({ panel, which, onClose }: DialogProps) {
-  const [removing, setRemoving] = useState(false);
+export function CartaoDialog({ panel, which, remove = false, complete = false, onClose }: DialogProps) {
+  const [removing, setRemoving] = useState(remove);
   const dialog = useRef<HTMLDialogElement>(null);
   const removed = useRef(false);
   const { begun, seen } = useAsBegun(panel.cartoes);
@@ -376,6 +378,7 @@ export function CartaoDialog({ panel, which, onClose }: DialogProps) {
   const now = seen && find(seen);
   const gone = !!begun && typeof which === "number" && !now;
   if (gone) removed.current = true;
+  useAtEmpty(dialog, !!begun && !!now, complete && !remove && !now?.digits.length ? ".digits > button" : undefined);
   let title = typeof which !== "number" ? "Novo cartão" : "Editar cartão";
   if (removing && now) title = `Remover o cartão ${now.name}?`;
   return (

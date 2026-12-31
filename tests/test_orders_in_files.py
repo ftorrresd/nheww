@@ -44,6 +44,7 @@ async def test_what_lasts_is_never_done_from_a_message_with_a_file(send, store):
         ("save_cota", {"limit": 800, "categories": ["Saúde"]}),
         ("save_fixo", {"fixo": "F1", "amount": 90}),
         ("save_meta", {"name": "Viagem", "amount": 5000}),
+        ("save_account", {"what": "account", "bank": "Banco Lua", "kind": "checking"}),
         ("dismiss_previsto", {"previsto": "F1 2026-12"}),
     ):
         (refused,) = await send("@nheww guarda isso", (name, given))

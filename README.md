@@ -156,7 +156,8 @@ the device.
 | Tap "Adicionar lançamento" (on a phone, the "+" at the top) and fill in the form | Records it, also when the model is out of reach. Its line appears in the conversa with who added it. It warns when the entry looks like one already recorded, and you decide |
 | "aluguel 2.400 todo dia 5", "o aluguel vai pra 2.600 em março", "a internet acaba em maio" | Creates or changes the fixo at once, and asks for what is missing. To end one it shows a button, for one of you to press. If you only mention it ("todo mês pago 90 de academia"), it shows a button too |
 | "cria a categoria Viagem", "no máximo 800 por mês com restaurantes", "a cota do mercado agora é 900" | Creates the category or the cota, or changes it. A line says what was done, with the values before and after, and "Editar" on it opens the form. The same goes for fixos and metas |
-| "tira a cota de restaurantes", "não quero mais a meta da viagem" | Shows a "Remover" button. nheww removes nothing itself: a person taps, reads what goes with it and confirms |
+| "cadastra minha conta corrente do Banco Lua", "cadastra o cartão do Banco Lua, fecha dia 3 e vence dia 10" | Registers it, and asks for what is missing. It never asks for the agência, the number or the digits of the card, and does not keep an agência or a number written in the conversa: "Editar" on the line opens the form where they go |
+| "tira a cota de restaurantes", "não quero mais a meta da viagem" | Shows a "Remover" button, for a conta or a cartão too. A conta that pays a cartão cannot be removed. nheww removes nothing itself: a person taps, reads what goes with it and confirms |
 | "queremos juntar 5.000 pra viagem até julho", "guardei 300 pra viagem", "tirei 100 da meta da viagem" | Creates the meta, puts money in it or takes it out. It is not a lançamento |
 | "não teve faxina este mês" | Takes it that there is nothing to pay this month. The fixo goes on |
 | "jantar no Sabor Mineiro, 100, foi na viagem" | Records it in Restaurantes and in Viagem. It chooses one category by itself, and adds others only when you, or something it was asked to remember, name them |
@@ -183,7 +184,7 @@ that money changed hands, it asks. If it is not sure that it was spoken to, it s
 "@nheww" calls it. While it works on a message, the top of the conversa says "nheww está digitando…" too.
 
 **Everyone sees everything.** There is one conversa, so what someone records, changes or restores
-is there for all, with who did it. A category, a cota, a meta or a fixo that nheww created or changed, or something it was asked to remember, is
+is there for all, with who did it. A category, a cota, a meta, a fixo, a conta or a cartão that nheww created or changed, or something it was asked to remember, is
 said there too, in a line.
 
 **Who was paid.** Every entry has a counterparty: the shop, company or person on the other
@@ -271,7 +272,7 @@ shows you what it would say, and nobody else. Any of you can change, pause or re
 tells: it never records or changes anything. If nheww was off or without credits at the hour, it comes later on the same day, or not at all.
 
 **Contas.** "Contas e cartões", in the menu, has the accounts you have at banks, each with the credit cards it pays. Register
-one with "Nova conta": a name, the bank, the type and whose it is, one of you or both. The agência, the number and
+one by asking, or with "Nova conta": a name, the bank, the type and whose it is, one of you or both. The agência, the number and
 the holders' names as the bank writes them can wait. The conta of a child has the child's name as holder, and one of you as owner. Ask
 "quais contas a gente tem?" at any time. The model is told the name, the bank, the owners and the last four digits of each,
 and never the agência or the whole number. Each lançamento can have its conta, and a transferência has two, "De" and "Para". Say it if
@@ -281,7 +282,7 @@ and never asks. That is the first conta corrente of each person, until you choos
 Whoever has no conta corrente and chose no other gets none filled in. What is bought by credit card has its cartão instead. Ask "quanto saiu do Banco Lua este
 mês?" and the answer also says how many lançamentos have no conta. A conta that pays a cartão cannot be removed before the cartão is moved or removed.
 
-**Cartões.** Register a credit card in "Contas e cartões", with "Novo cartão" under the conta that pays its fatura: a name, the day
+**Cartões.** Register a credit card by asking, or in "Contas e cartões", with "Novo cartão" under the conta that pays its fatura: a name, the day
 the fatura closes, the day it is due and, if you like, the last four digits of each card that buys on it, with who uses it: also the
 additional and the virtual ones. What was bought before the closing day is on the fatura that closes then;
 what was bought on that day or later is on the next one, and each parcela goes on the fatura of its month. The
@@ -350,7 +351,7 @@ o #2"). It cannot be corrected while excluded. After that the entry, its history
 erased for good; what you wrote about it in the conversa stays
 (see "What is kept, and for how long"). Both need a connection.
 
-Asked to merge two categories, nheww puts a "Juntar" button in the conversa, asked to remove a category, a cota or a meta, a
+Asked to merge two categories, nheww puts a "Juntar" button in the conversa, asked to remove a category, a cota, a meta, a conta or a cartão, a
 "Remover" button, and asked to end a fixo, one that ends it. A person taps and confirms. It cannot forget something it was asked to remember either: "Memórias", in "Sua conta", has the list, where anyone
 takes back what no longer holds.
 

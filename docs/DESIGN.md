@@ -65,10 +65,11 @@ that must always hold are code, and the model is only told that they exist:
 | Only a person undoes a conferência | `undoing.py` does it, for a logged-in device; `web/conferencias.py` is what calls it, and nothing that runs the model imports it |
 | Only whoever wrote a message deletes it | `deletion.py` does it, for the device that person is logged in with, through `Engine.withdraw`. No tool of the model reaches it |
 | Only a person removes a categoria, a cota or a meta, merges two categorias, or ends a fixo | `categories.py`, `cotas.py` (`remove`), `exclusion.py` and `ending.py` do it, for a logged-in device, and only `web/` calls them. The model's `offer_removal` puts a button in the conversa and no more |
-| What was not said is not made up when nheww creates or changes a categoria, a cota, a meta or a fixo | `tools.py` (`Toolbox._refuse_guess`): an amount or a day that nobody wrote or said is refused, and nheww is told to ask. `asked.py` finds them in the words, "oitocentos" and "5 mil" too |
+| What was not said is not made up when nheww creates or changes a categoria, a cota, a meta, a fixo, a conta or a cartão | `tools.py` (`Toolbox._refuse_guess`): an amount, a day, a bank or a type that nobody wrote or said is refused, and nheww is told to ask. `asked.py` finds them in the words, "oitocentos" and "5 mil" too |
 | A question and what it asks about never happen in one run | `tools.py` (`_refuse_after_asking`): after a question, nothing is created or changed before the answer |
-| Only a person registers, changes or removes a conta or a cartão | `web/contas.py` and `web/cartoes.py`, for a logged-in device; no tool of the model does it |
-| The agência and the whole number of a conta never reach the model | `prompts.py` (`_conta_line`) writes the name, the bank, the owners and the last four digits. The text of an extrato is masked before the model sees it or a line of it is kept (`recognising.hidden`), whatever kind of file it came in. The model's queries see only `ledger`, and `audit_log` gets no number. `tests/test_contas.py` looks at everything that is sent. **But for a picture:** a photo, a screenshot or a scanned page has no text to mask, so the model that reads it sees what is on it, and what it reads is masked after that |
+| Only a person removes a conta or a cartão, or chooses the principal conta | `contas.py` and `cartoes.py` (`remove`), which only `web/` calls, for a logged-in device. The model's `offer_removal` puts a button in the conversa, and none for a conta that pays a cartão |
+| nheww never asks for the agência, the number of a conta or the digits of a cartão, and keeps no agência or number from the conversa | `tools.py`: a question with one of them is refused (`_ASKS_NUMBERS`), and `save_account` has no field for the first two and refuses a name with such a number in it |
+| The agência and the whole number of a conta never reach the model | `prompts.py` (`_conta_line`) writes the name, the bank, the owners and the last four digits. The text of an extrato is masked before the model sees it or a line of it is kept (`recognising.hidden`), whatever kind of file it came in. The model's queries see only `ledger`, and `audit_log` gets no number. What a person writes in a message is shown to the model as they wrote it, a number too, and is not kept as that of the conta. `tests/test_contas.py` looks at everything that is sent. **But for a picture:** a photo, a screenshot or a scanned page has no text to mask, so the model that reads it sees what is on it, and what it reads is masked after that |
 | A relatório changes nothing, whatever its text asks for | `tools.py` (`_READING_TOOLS`): its run has the four tools that only read, and a call of any other is refused as one that does not exist |
 | A relatório comes once for each of its times, on that day or not at all | `relatorios.py`, `engine.py` (`tell`): that it came is written in the transaction that puts it in the conversa, which looks first whether somebody paused, changed or removed it |
 | What days a relatório is about, unless its text names others | `relatorios.period`. The model is told the first and the last |
@@ -1911,10 +1912,21 @@ conta (`conta_owners.principal`): one of both can be it for either, for both or 
 - **Only people choose it**, in the form of the conta that is to be it. It cannot be unchosen there, only given to another.
   The form shows nothing of it to somebody with a single conta. What they chose is sent with the one that was principal as they saw it:
   if that is another one by now nothing is done (409), also when nobody touched the conta they are changing.
-- **It changes no lançamento** that is there. The model is told whose principal one each conta is, and has no tool for it.
+- **It changes no lançamento** that is there. The model is told whose principal one each conta is, and can only show the line that opens the form.
 
 **In the app** (`contas.tsx`), "Contas e cartões" has each conta with its cartões under it. A cartão is registered from
 the conta that pays it, and moves to another in its form. The Painel has only the cartões, for their faturas, and leads there.
+
+**By asking** (#99, `save_account`), both are registered and changed at once, by the rules in "By asking".
+
+- **A conta** needs its bank and its type in somebody's words. It is of whoever asks, unless they say whose. When nobody says a name it gets
+  that of the bank, or "Poupança Banco Lua" when that is taken. One of the same bank, type and people is not registered again unless they give the new one a name.
+- **A cartão** needs its two days in somebody's words. Its conta is the one they say, the only one there is, or the only one of the bank it
+  is called by; otherwise nheww asks. The first cartão takes the purchases on credit that have none, as its form does, and the line says so.
+- **The numbers.** The line of a new one says that the agência and the number, or the digits, are completed in "Editar", which opens the form at
+  the first of them that is empty. For a conta that is there already, `open_form` gives a line that only opens it. The last four digits of
+  a card that somebody says without being asked are registered, since the model sees those of every cartão, but never out of a whole number.
+- **An extrato that waits** for a conta or a cartão goes on as if it had been registered in the app (`Toolbox.registered`).
 
 **The conta of a lançamento** (#75, `moved.py`) is the one the money left, or reached when it came in. A transferência has two,
 "De" and "Para", and either may be empty.
@@ -2490,8 +2502,9 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `save_fixo` | Creates or changes a fixo, at once if somebody asked for it (`asked`), and otherwise with a button for a person to press. Refuses one that lacks something, and says what to ask. |
 | `dismiss_previsto` | Says that a fixo gave nothing this month. It can be undone in the app. |
 | `save_category`, `save_cota`, `save_meta` | Creates one, or changes it. One of the same name is not made twice: the answer says which there is. A cota may join others, with the sum of their limits when nobody said one. |
+| `save_account` | Registers a conta or a cartão, or changes one; or shows the line that opens its form, for what is only changed there. |
 | `move_meta_money`, `correct_meta_money` | Puts money into a meta or takes it out; corrects that. Refuses more than there is, and a probable repeat until told otherwise. |
-| `offer_exclusion`, `offer_removal` | Shows an entry with the button that excludes it, or a line with the button that removes a categoria, a cota or a meta, merges two categorias or ends a fixo, for a person to press and confirm. Changes nothing. |
+| `offer_exclusion`, `offer_removal` | Shows an entry with the button that excludes it, or a line with the button that removes a categoria, a cota, a meta, a conta or a cartão, merges two categorias or ends a fixo, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. With two categories, what is in both. |
 | `get_figures` | The figures of a period, all of it or of one category, of what is in two at once, of one person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too, those that join others with their names, and all of them together with each entry once. |
 | `get_faturas` | The faturas of the cartões: the one to be paid, the open one and the next, or the one due in a month, with total, days, what was paid and what is on it. |
@@ -2521,7 +2534,7 @@ received (`user_id`, by default whoever sent the message) and who reported it (`
 
 ### By asking
 
-A categoria, a cota, a meta or a fixo that somebody asks for is there at once, and so is a change (#98): "cria a categoria Viagem", "no máximo
+A categoria, a cota, a meta, a fixo, a conta or a cartão that somebody asks for is there at once, and so is a change (#98, #99): "cria a categoria Viagem", "no máximo
 800 por mês com restaurantes", "a academia é 90 todo dia 10".
 
 - **Asked for, or only suggested.** What nheww suggests by itself has a button: "todo mês pago 90 de academia" is a habit that somebody
@@ -2536,7 +2549,7 @@ A categoria, a cota, a meta or a fixo that somebody asks for is there at once, a
 - **Removing** is a line with a button, which opens the form at its question. It says what goes with it, as in the Painel. Once somebody removed it, there or
   here, the button goes, and the line says who did it (`Store.close_removals`).
 
-What opens a form later (contas, cartões, relatórios) has its name in the table already. It needs a line from `Toolbox._kept` and a row in `FORMS` of `opening.tsx`.
+What opens a form later (relatórios) has its name in the table already. It needs a line from `Toolbox._kept` and a row in `FORMS` of `opening.tsx`.
 
 ### Categories
 

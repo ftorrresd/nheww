@@ -42,10 +42,11 @@ from typing import Any, Literal
 from . import contas, faturas
 from .conferencias import Conferencias
 from .db import SPENT
+from .models import Opens
 from .parcelas import day_of
 from .previstos import month_of, months_after
 from .store import Store
-from .text import normalize
+from .text import called, normalize
 
 State = Literal["closed", "open", "coming"]
 Use = Literal["holder", "additional", "virtual"]
@@ -491,6 +492,10 @@ class Cartoes:
         """Its lançamentos stay, and go on saying that they are of it."""
         with self._db.transaction():
             was = self._current(number, revision)
+            who = self._db.value("SELECT name FROM users WHERE id = ?1", by)
+            self._store.close_removals(
+                Opens("cartao", number), f"{who} removeu o {called('cartão', was.name)}."
+            )
             self._db.run(
                 "UPDATE cartoes SET removed_at = now(), revision = revision + 1, changed_by = ?2"
                 " WHERE id = ?1",

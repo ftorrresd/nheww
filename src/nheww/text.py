@@ -77,6 +77,11 @@ def before_and_after(changes: Collection[tuple[str, str, str]]) -> str:
     return " ".join(f"{what}: antes {before}, agora {after}." for what, before, after in changes)
 
 
+def called(what: str, name: str) -> str:
+    """ "conta Reserva", and "Conta da Ana", which says already what it is."""
+    return name if normalize(name).split()[:1] == [normalize(what)] else f"{what} {name}"
+
+
 def normalize(text: str) -> str:
     """Lowercase, accent-free, single-spaced: the form used for search and category slugs."""
     decomposed = unicodedata.normalize("NFKD", text)
