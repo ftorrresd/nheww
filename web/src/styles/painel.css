@@ -730,7 +730,14 @@ form.dates .error {
   font-weight: 450; /* known, and not there yet */
 }
 .count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
   margin-top: 16px;
+}
+.count > button {
+  flex: none;
 }
 .painel .passed {
   margin: 12px 0;

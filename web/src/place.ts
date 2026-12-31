@@ -10,6 +10,7 @@
 //   "#/painel/2026-03/spending" the lançamentos behind a figure of it
 //   "#/painel/tudo/lancamentos?texto=mercado" the full list, with its filters (search.tsx). They stay
 //                               on this side of the "#", so no server ever sees them in an address
+//   "#/painel/2026-03/lancamentos?baixar=xlsx" the same, and "Baixar" is open over it (download.tsx)
 //   "#/painel/2026-03/categorias" the list of categorias, which is the same in every period
 //   "#/painel/2026-03/fixos"    the list of fixos, likewise
 //   "#/painel/fatura/3-2027-01" one fatura of a cartão, by the month it closes in: a notification
@@ -35,6 +36,11 @@ export function parts(place: string): { painel: boolean; period: string; of?: st
   if (isPart(name)) return { painel: true, period: "", of: name, query };
   return { painel: name === "painel", period, of, query };
 }
+
+/** Beside the filters of the full list, the format of a file: such an address opens "Baixar" over it, with all of it
+ * chosen. It says nothing of a lançamento and goes on working, and the file has what the ledger has when it is asked for. */
+export const DOWNLOAD = "baixar";
+export const toDownload = (place: string) => new URLSearchParams(parts(place).query).get(DOWNLOAD);
 
 /** The place in the conversa that an address leads to. */
 export function messageAt(place: string): number | null {

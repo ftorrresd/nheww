@@ -4,7 +4,9 @@ feed (conversa.py) says that the ledger changed, or that it is another day."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import logging
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Any
@@ -14,13 +16,15 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import metas, previstos
+from .. import downloading, metas, previstos
 from ..ahead import Ahead, Column, Still, Sum
+from ..apart import Stopped
 from ..cartoes import Cartoes
 from ..conferencias import checked_until
 from ..contas import Contas
 from ..cotas import Cotas, Use, named
 from ..cotas import Month as MonthOfCotas
+from ..downloading import KINDS_OF_FILE
 from ..money import Money, NoSuchFigure, Part, Period, Wanted
 from ..store import Store
 from ..text import fmt_cents
@@ -35,6 +39,7 @@ from .wire import (
     CotaShown,
     CotasShown,
     CotaUse,
+    Download,
     Entry,
     MonthShown,
     Painel,
@@ -45,8 +50,11 @@ from .wire import (
     Totals,
     answer,
     read,
+    takes,
 )
 from .wire import Still as StillShown
+
+log = logging.getLogger(__name__)
 
 LONGEST_LIST = 10_000  # lançamentos
 
@@ -162,15 +170,10 @@ def routes(store: Store) -> list[Route]:
 
     async def search(request: Request) -> Response:
         sent = await read(request, Search)
-        when = "coming" if sent.period == "coming" else _parsed(sent.period or None)
-        its = sent.categories or ([] if sent.category is None else [sent.category])
-        wanted = Wanted(when, sent.words, sent.kind, its, sent.person, sent.method)
-        try:
+        wanted = _wanted(sent)
+        when = wanted.when
+        with _of_what_is_there(wanted):
             found = money.search(wanted, sent.size)
-        except NoSuchFigure as exc:
-            one = "Esta categoria" if len(its) == 1 else "Uma destas categorias"
-            what = one if str(exc).startswith("category") else "Esta pessoa"
-            raise HTTPException(404, f"{what} não existe mais. Escolha outra.") from exc
         return answer(
             Behind(
                 ledger=db.ledger,
@@ -197,11 +200,46 @@ def routes(store: Store) -> list[Route]:
             )
         )
 
+    async def download(request: Request) -> Response:
+        sent = await read(request, Download)
+        wanted = _wanted(sent)
+        packed = sent.format != "xlsx" and takes(request.headers, "gzip")
+        try:
+            with _of_what_is_there(wanted):
+                file = await downloading.made(store, wanted, sent.format, packed=packed)
+        except Stopped as exc:
+            log.warning("a file to download was not made: %s", exc)
+            raise HTTPException(503, "Não deu para fazer o arquivo agora. Tente de novo.") from exc
+        name = downloading.name_of(wanted, sent.format)
+        headers = {"content-disposition": f'attachment; filename="{name}"'}
+        if packed:
+            headers["content-encoding"] = "gzip"
+        # The type as it is said there: Starlette would add a charset to a text once more.
+        return Response(file, headers=headers | {"content-type": KINDS_OF_FILE[sent.format]})
+
     return [
         Route("/api/painel", painel),
         Route("/api/painel/entries", behind),
         Route("/api/painel/search", search, methods=["POST"]),
+        Route("/api/painel/download", download, methods=["POST"]),
     ]
+
+
+def _wanted(sent: Search) -> Wanted:
+    """What is looked for in the full list, and what a file of it has."""
+    when = "coming" if sent.period == "coming" else _parsed(sent.period or None)
+    its = sent.categories or ([] if sent.category is None else [sent.category])
+    return Wanted(when, sent.words, sent.kind, its, sent.person, sent.method)
+
+
+@contextmanager
+def _of_what_is_there(wanted: Wanted) -> Iterator[None]:
+    try:
+        yield
+    except NoSuchFigure as exc:
+        one = "Esta categoria" if len(wanted.categories) == 1 else "Uma destas categorias"
+        what = one if str(exc).startswith("category") else "Esta pessoa"
+        raise HTTPException(404, f"{what} não existe mais. Escolha outra.") from exc
 
 
 def _period(request: Request) -> Period | None:

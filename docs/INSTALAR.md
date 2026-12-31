@@ -183,6 +183,16 @@ O nheww pode contar sozinho, na conversa, o que vocês querem saber sempre, como
 Ele chega para todos da casa, com uma notificação. Para saber mais, responda ao relatório na conversa.
 Qualquer um de vocês pode mudar, pausar ou remover.
 
+## Baixar os lançamentos
+
+Dá para levar os lançamentos para uma planilha:
+
+1. Abra **Lançamentos** e, se quiser, escolha em **Filtros** o período, a categoria ou a pessoa.
+2. Toque em **Baixar** e escolha o formato. Na dúvida, fique com **Planilha (XLSX)**.
+3. Toque em **Baixar** de novo. No Android, o arquivo vai para os downloads. No iPhone, escolha onde abrir ou salvar.
+
+O arquivo traz tudo o que a lista encontrou. A soma da coluna **Efeito no saldo** é o que sobrou.
+
 ## Mandar um comprovante do app do banco
 
 ### No Android

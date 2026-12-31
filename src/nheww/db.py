@@ -168,7 +168,8 @@ def _positional(sql: str) -> tuple[str, tuple[int, ...]]:
     return _NUMBERED.sub("?", sql), tuple(int(n) - 1 for n in _NUMBERED.findall(sql))
 
 
-def _bind(sql: str, args: tuple[Any, ...]) -> tuple[str, tuple[Any, ...]]:
+def bound(sql: str, args: tuple[Any, ...]) -> tuple[str, tuple[Any, ...]]:
+    """A statement and its values as Python's sqlite3 takes them."""
     text, order = _positional(sql)
     return (text, tuple(args[i] for i in order)) if order else (sql, args)
 
@@ -316,7 +317,7 @@ class Database:
     # --- statements: synchronous, for inside a transaction ---------------------------------------
 
     def rows(self, sql: str, *args: Any) -> list[sqlite3.Row]:
-        return self._mine().execute(*_bind(sql, args)).fetchall()
+        return self._mine().execute(*bound(sql, args)).fetchall()
 
     def row(self, sql: str, *args: Any) -> sqlite3.Row | None:
         found = self.rows(sql, *args)
@@ -328,7 +329,7 @@ class Database:
 
     def run(self, sql: str, *args: Any) -> int:
         """Execute a statement; returns how many rows it changed."""
-        cursor = self._mine().execute(*_bind(sql, args))
+        cursor = self._mine().execute(*bound(sql, args))
         cursor.fetchall()  # a RETURNING clause, if any, is drained: the statement is complete
         return cursor.rowcount
 

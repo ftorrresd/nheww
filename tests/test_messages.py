@@ -11,7 +11,7 @@ from tests.helpers import ANA, BRUNO
 
 def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
     fixed = [getattr(engine, name) for name in dir(engine) if name.startswith("MSG_")]
-    assert len(fixed) == 19
+    assert len(fixed) == 22
     # The ones that are built: the notices about a thread, to who answered second, why an extrato is not compared, and what an answer to a conferência came to.
     settled = {"settled_by": "Bruno", "status": "recorded"}
     built = [

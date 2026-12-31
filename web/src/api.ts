@@ -43,6 +43,7 @@ import type {
   Discard,
   Dismissed,
   Doing,
+  Download,
   Ending,
   EntryCorrection,
   EntryDetail,
@@ -296,6 +297,18 @@ export const behind = (period: string, of: string, size: number) =>
 /** The full list, or what of it is wanted. */
 export const search = (wanted: Search) =>
   read<Behind>(ask("POST", "/api/painel/search", wanted, soon()));
+
+/** All of that as a file, with the name that the program gives it. */
+export async function download(wanted: Partial<Download>): Promise<File> {
+  const answer = await ask("POST", "/api/painel/download", wanted, AbortSignal.timeout(READING));
+  const name = /filename="([^"]+)"/.exec(answer.headers.get("content-disposition") ?? "")?.[1] ?? "lancamentos";
+  try {
+    const got = await answer.blob();
+    return new File([got], name, { type: got.type });
+  } catch {
+    throw new Refused(NO_CONNECTION, 0); // lost in the middle of it
+  }
+}
 
 export const choices = () => read<Choices>(ask("GET", "/api/choices", undefined, soon()));
 const ofAll = (whole?: boolean) => (whole ? "?whole=1" : "");

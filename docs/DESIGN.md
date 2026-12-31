@@ -811,6 +811,25 @@ confirmed, with words to look for and five filters that combine: period, categor
   and a link find it again. A browser never sends what is after the "#"; the program is asked with a POST, whose
   body no log has. Changing a filter replaces the address, so "back" leaves the list.
 
+**"Baixar"** (`web/src/download.tsx`, `downloading.py`, `download_file.py`) gives all that the list finds as a file, however many are on
+the screen: XLSX, which is what most people want, CSV or JSON. `POST /api/painel/download` takes what the list's own request takes, read by
+the same function, and the condition is the same too (`Money.where`), so the file, the list and its totals cannot differ, and a new filter is in all of them.
+
+- **One lançamento a row**, by day from the first to the last. Pending entries and previstos are not in it. "Valor" is never negative. **"Efeito no
+  saldo"** is by the rule of every figure (`db.py`), so its sum is what is left; it has the months to come too when the period does, as the list has.
+- **XLSX** has real days, hours and numbers. It is written by hand, some 100 lines, because a library would be one more to keep safe, and the sheets that
+  people send are read without one too. The texts are in a part of their own, as Excel puts them: in the cells, some previews are known not to show them.
+- **CSV** is for an Excel in Portuguese: UTF-8 with the mark at the start, semicolons, a comma for the cents, days as 07/03/2026. A parcela is "2 de 10",
+  because "2/10" would become a day. **JSON** has each amount in cents and as text, and the categorias as a list.
+- **A text is never a formula**, whoever wrote it: a shop's name may come from an extrato. In an XLSX the cell says that it is a text, also after somebody edits it
+  (`quotePrefix`). In a CSV nothing can say so, so one that begins with `=`, `+`, `-`, `@`, a tab or a line break, also after spaces, gets an apostrophe before it.
+- **It is made in a process of its own**, which takes its turn with those that open files (`run_apart`), reads the database in one transaction and
+  writes one row at a time. nheww waits for it and holds only the compressed file, until it is sent. Nothing is kept. "Ten years of a casa" has the figures.
+- **The device** gets it as the answer to that request and saves it. The installed app on an iPhone gives it to the system's share sheet, as it does a document.
+  A sheet opens only soon after a touch: when the file took longer, the app keeps it and asks for another ("Abrir ou salvar").
+- **An address can ask for it**: `baixar=xlsx` beside the filters of the list opens "Baixar" over it with all of it chosen, also after a login. It holds nothing of a
+  lançamento, does not expire, and the file has what the ledger has when somebody presses the button. A press is needed because an iPhone wants one.
+
 **Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
 `#/painel/meta/3` for one meta. `#/cotas`, `#/metas`, `#/fixos`, `#/categorias` and `#/contas` are the places of the menu that the Painel leads to as well; from it the lists of
 categorias and of fixos are at `#/painel/2026-03/categorias` and `fixos`, with a way back, and are the same in every period
@@ -3585,6 +3604,7 @@ the time of two cores of a Ryzen 5 5600GT: a small VPS can take two or three tim
 | Of another month or a year; of all ten years | 10–12 ms; 40 ms |
 | The entries behind a figure | 6–10 ms |
 | The full list, with words; with nothing asked | 17–22 ms; 46 ms |
+| All of it as a file (0.6 to 2 MB sent), on the computer itself, 31 December | 0.8–0.9 s |
 | Search the conversa: a word; one letter, the first time | 21–26 ms; 190 ms |
 | The cartões, a fatura, the metas, the cotas, the categorias | 1–27 ms |
 | Everything before the model is asked; `get_figures`; `query_ledger` | 120–150 ms; 11–36 ms; 230 ms |
@@ -3604,6 +3624,10 @@ What each categoria would leave behind (`removing.of_each`, #95), which the page
 lançamentos of which a third has two.
 
 The upgrade itself took 0.2 s, the copy included. The file grew from 12.3 to 13.0 MB.
+
+A file of 37,000 lançamentos, measured on 31 December 2026 in the program alone, takes 0.9 s as XLSX and 0.8 s as CSV or JSON, and 1.1 and 0.9 s with one core for
+everything. The process that makes it uses 26 to 33 MB, which it then gives back, and nheww itself up to 4 MB more. Meanwhile the conversa opened in 0.8 ms, 3.5 ms at the most, against 0.3
+with nothing else going on.
 
 It answers 1.3 to 1.5 s after the container started. The search then reads everything for some 2.4 s, in pieces that let others be answered.
 Memory is 140 MB, against 60 with an empty database, and a copy takes 1.4 s. What keeps these low as the years go by:
@@ -3787,6 +3811,10 @@ Verified here, with the automated tests and manual runs:
   duplicates, two people at once, the same form three times at once and after a restart, with no
   model and with one that fails. In a browser: the address, "back" and a reload, no request with the words in its
   address, a lost connection and a lost answer.
+- **Downloading:** over HTTP: every column of the three formats, the same lançamentos and the same sum as the list with every filter, and as the Painel in a month;
+  texts like formulas; no login; no words in a log; 37,000 lançamentos while others are answered. The XLSX is read by `sheets.py`, which shares nothing with what
+  writes it. In a browser: the file saved, the share sheet of an iPhone (invented there), an address that asks for it before the login. By hand, LibreOffice opened an XLSX and a
+  CSV of 37,000: days as days, numbers as numbers, the same sum, no formula. **Not verified:** Excel itself, and saving on a real iPhone or Android phone.
 - **Correcting and excluding:** over HTTP with two people: every field, what is refused, a new
   category, the second of two told what the first changed; excluding and restoring, only from a
   logged-in device; the last of the 30 days on the household's clock; a database dump with nothing

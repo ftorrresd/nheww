@@ -283,7 +283,7 @@ async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
     assert await page.evaluate("document.fonts.check('16px \"Public Sans\"')")
     # Touch targets, and nothing wider than the screen, even a narrow one.
     small = """[...document.querySelectorAll('a, button, input:not([hidden])')]
-        .map(e => e.type === 'checkbox' ? e.closest('label') : e)
+        .map(e => ['checkbox', 'radio'].includes(e.type) ? e.closest('label') : e)
         .filter(e => e.offsetHeight < 44).map(e => e.outerHTML)"""
     assert await page.evaluate(small) == []
     await page.set_viewport_size({"width": 320, "height": 568})
