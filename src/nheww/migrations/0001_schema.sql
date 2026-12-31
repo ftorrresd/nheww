@@ -984,6 +984,20 @@ CREATE TABLE conciliacoes (
 CREATE INDEX conciliacoes_transaction_idx ON conciliacoes (transaction_id);
 CREATE INDEX conciliacoes_saving_idx ON conciliacoes (saving_id) WHERE saving_id IS NOT NULL;
 
+-- A parcela that was expected on a closed fatura and is not on it, which people are asked about (inparcelas.py). It is asked for as long as nothing on a
+-- fatura is that parcela, and once for each fatura without it.
+CREATE TABLE not_come (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    extrato_id     INTEGER NOT NULL REFERENCES extratos (id) ON DELETE CASCADE,
+    transaction_id INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,   -- the parcela
+    round          INTEGER,   -- as in pending_entries
+    -- What was said of it before the last question: it was paid before, and that goes for this one alone or for all that are left.
+    ahead          TEXT CHECK (ahead IN ('asked', 'one', 'rest')),
+    said           TEXT CHECK (said IN ('later', 'ahead', 'cancelled')),   -- NULL: it waits for an answer
+    said_by        INTEGER REFERENCES users (id),
+    UNIQUE (extrato_id, transaction_id)
+);
+
 -- The lançamentos that stayed when a conferência was undone, by number, and why: a person had corrected it
 -- since ('changed'), or another conferência has it too ('elsewhere').
 CREATE TABLE stayed (

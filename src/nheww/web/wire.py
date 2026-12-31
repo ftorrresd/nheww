@@ -285,6 +285,9 @@ class EntryDetail(Wire):
     purchase: list[
         Parcela
     ]  # all that are recorded of it, whichever is shown; empty when not in parcelas
+    unknown_parcelas: list[
+        int
+    ]  # the first ones, when only the later ones are known: a fatura had them, and nobody told the purchase
     divisible: bool  # the number of parcelas can be corrected
     kind_stays: bool  # and the kind cannot
     today: str  # in the casa
@@ -664,6 +667,9 @@ class ConferenciaAsks(Wire):
     more: list[AnswerOffered]  # the less likely ones, to be shown when `more_called` is tapped
     more_called: str
     by_tap: bool  # only the answers serve, and no words
+    can_leave: (
+        bool  # it may be left without a lançamento: not a parcela that did not come, which is one
+    )
 
 
 class AnswerTapped(Wire):
@@ -699,8 +705,7 @@ class ConferenciaShown(Wire):
     added: int
     waits: int
     out: int
-    later: int  # parcelas of purchases that nobody told
-    later_amount: str | None  # what those come to
+    not_come: int  # parcelas that are not on their fatura, which people are asked about
     # What those that wait come to: "640,00". They are in no total. None: none does.
     waits_out: str | None
     waits_in: str | None
@@ -950,10 +955,19 @@ class Doubt(Wire):
     """A pending lançamento that an extrato told: a person completes it, with the form, or throws it away."""
 
     id: int
-    # "which": it may be one of `may_be`; "what_for": nobody knows what it was; "expected": it seems to be a fixo; "unclear";
+    # "which": it may be one of `may_be`; "what_for": nobody knows what it was; "expected": it seems to be a fixo; "ahead": parcelas paid at once; "unclear";
     # the others are what the bank's words say, and are none of what people buy or earn.
     why: Literal[
-        "fatura", "cash", "yield", "ours", "expected", "which", "twice", "what_for", "unclear"
+        "fatura",
+        "cash",
+        "yield",
+        "ours",
+        "expected",
+        "which",
+        "twice",
+        "what_for",
+        "unclear",
+        "ahead",
     ]
     kind: Kind  # the likeliest
     counterparty: str | None
@@ -975,12 +989,13 @@ class MovimentoShown(Wire):
     fatura: bool
     digits: str | None  # of the card it was bought with
     parcela: str | None  # "3/10"
+    follow: int  # how many parcelas after it were recorded with it
     entry: Entry | None  # the lançamento it is
     adds_up: bool  # it is one of the yields that `entry` is the sum of
     saving: SavingShown | None  # or it is this money of a meta, and no lançamento
     # "right": people had told it; "corrected": and `was` says how; "added": nobody had; "waits": nobody knows yet;
-    # "out": people excluded that lançamento, or threw the doubt away; "later": a parcela of a purchase that nobody told; "undone": the conferência was.
-    came: Literal["right", "corrected", "added", "waits", "out", "later", "undone"]
+    # "out": people excluded that lançamento, or threw the doubt away; "undone": the conferência was.
+    came: Literal["right", "corrected", "added", "waits", "out", "undone"]
     was: Was | None
     invested: bool  # the bank says that it went into an investment, or came out of one: there may be dozens
     doubt: Doubt | None  # None also while nheww is still at it
@@ -1070,8 +1085,6 @@ class BankFatura(Wire):
     says_total: bool  # the file has its total
     waits: int  # movimentos on it that wait for an answer
     waits_amount: str | None
-    parcelas: int  # of purchases that nobody told
-    parcelas_amount: str | None
 
 
 class FaturaShown(Wire):

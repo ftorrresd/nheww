@@ -26,7 +26,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, replace
-from datetime import date
+from datetime import date, timedelta
 from itertools import groupby, product
 from sqlite3 import Row as DbRow
 from typing import Any, Protocol
@@ -54,6 +54,7 @@ from .text import fmt_cents
 log = logging.getLogger(__name__)
 
 HARD_PARTS = 8  # a second reading of up to so many parts is thought about for long, which takes a minute each
+DUE_AFTER = timedelta(days=8)  # about how long after it closes a fatura is due
 QUOTED = 30  # lines quoted under one reason
 
 NOTHING_READ = (
@@ -481,15 +482,17 @@ class Readings:
         self, row: DbRow, there: Sequence[DbRow], said: Sequence[Said], every: Sequence[Movimento]
     ) -> Extrato:
         lines = {one["line"]: one["text"] for one in there}
-        movimentos = cardfile.with_cards(every, lines)
+        days = {one.what: one.day for one in reversed(said) if one.day is not None}
+        closes = days.get("closes")
+        movimentos = cardfile.with_cards(
+            every, lines, closes or (days["due"] - DUE_AFTER if "due" in days else None)
+        )
         cents: dict[str, list[int]] = {"opening": [], "closing": []}
         for one in said:
             if one.cents is not None and one.cents not in cents[one.what]:
                 cents[one.what].append(one.cents)
         opening, closing = cardfile.balances(cents["opening"], cents["closing"], movimentos)
         first, last = cardfile.period(movimentos)
-        days = {one.what: one.day for one in reversed(said) if one.day is not None}
-        closes = days.get("closes")
         return Extrato(
             "cartao", "", row["called"], first, last, tuple(movimentos), opening=opening, closing=closing, closes=closes, due=days.get("due"),
             open=cardwords.says_open(list(lines.values())), made=made_in(list(lines.values())),

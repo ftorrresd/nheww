@@ -837,6 +837,7 @@ def _over(one: Conferencia) -> str:
     else:
         count = "1 movimentação conferida" if done == 1 else f"{done} movimentações conferidas"
         said = f"A conferência d{of} terminou, com {count}."
+    left += one.not_come
     if left:
         said += f" {'1 ficou' if left == 1 else f'{left} ficaram'} por responder."
     return said

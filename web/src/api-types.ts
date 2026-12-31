@@ -65,8 +65,6 @@ export interface BankFatura {
   says_total: boolean;
   waits: number;
   waits_amount: string | null;
-  parcelas: number;
-  parcelas_amount: string | null;
 }
 
 export interface BankSays {
@@ -196,6 +194,7 @@ export interface ConferenciaAsks {
   more: Array<AnswerOffered>;
   more_called: string;
   by_tap: boolean;
+  can_leave: boolean;
 }
 
 export interface ConferenciaBehind {
@@ -221,6 +220,7 @@ export interface ConferenciaQuestion {
   more: Array<AnswerOffered>;
   more_called: string;
   by_tap: boolean;
+  can_leave: boolean;
   movimentos: Array<number>;
 }
 
@@ -238,8 +238,7 @@ export interface ConferenciaShown {
   added: number;
   waits: number;
   out: number;
-  later: number;
-  later_amount: string | null;
+  not_come: number;
   waits_out: string | null;
   waits_in: string | null;
   asks: ConferenciaAsks | null;
@@ -426,7 +425,7 @@ export interface Doing {
 
 export interface Doubt {
   id: number;
-  why: "fatura" | "cash" | "yield" | "ours" | "expected" | "which" | "twice" | "what_for" | "unclear";
+  why: "fatura" | "cash" | "yield" | "ours" | "expected" | "which" | "twice" | "what_for" | "unclear" | "ahead";
   kind: "expense" | "income" | "transfer" | "refund";
   counterparty: string | null;
   method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
@@ -497,6 +496,7 @@ export interface EntryDetail {
   restorable_until: string | null;
   history: Array<Happened>;
   purchase: Array<Parcela>;
+  unknown_parcelas: Array<number>;
   divisible: boolean;
   kind_stays: boolean;
   today: string;
@@ -777,10 +777,11 @@ export interface MovimentoShown {
   fatura: boolean;
   digits: string | null;
   parcela: string | null;
+  follow: number;
   entry: Entry | null;
   adds_up: boolean;
   saving: SavingShown | null;
-  came: "right" | "corrected" | "added" | "waits" | "out" | "later" | "undone";
+  came: "right" | "corrected" | "added" | "waits" | "out" | "undone";
   was: Was | null;
   invested: boolean;
   doubt: Doubt | null;

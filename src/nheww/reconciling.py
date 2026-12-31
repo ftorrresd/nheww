@@ -28,7 +28,7 @@ store, as a correction in the app does.
 a vale, or is excluded. What only waits or is expected is no lançamento, and so is not even there.
 
 **On the fatura of a cartão** (`_on_a_card`) there are purchases, which are of whoever uses that card, the payment of the fatura before (paying.py), what the bank charges
-for itself, and estornos (refunding.py). What people told as paid with a credit card can be on it, and nothing that a conta shows. Its day is always the bank's.
+for itself, parcelas (inparcelas.py), and estornos (refunding.py). What people told as paid with a credit card can be on it, and nothing that a conta shows. Its day is always the bank's.
 Movimentos of a conta go first, and a payment that both have is found by the second. An estorno waits until the purchases are settled.
 
 **What people took out stays out**: an excluded lançamento, also once it was erased, and a doubt that was thrown away. The movimento is `out`,
@@ -53,6 +53,7 @@ from . import (
     cardwords,
     confirming,
     faturas,
+    inparcelas,
     metas,
     paying,
     previstos,
@@ -83,6 +84,7 @@ from .conferencias import (
     Step,
     Waiting,
     Why,
+    all_waiting,
     bank_of,
     cartao_of,
     movimentos,
@@ -90,6 +92,7 @@ from .conferencias import (
     waiting,
 )
 from .db import Database
+from .inparcelas import InParcelas, NeedsTap
 from .moved import Facts
 from .questions import LEAVE, OTHER, PLAIN, SAME, Asking, party_of
 from .settling import (
@@ -114,8 +117,8 @@ AT_ONCE = 20  # movimentos in one transaction
 SaidBy = Literal["program", "model", "person"]
 # Asks the model about a part (settling.settle). -> what it said, by movimento. It may leave some out.
 Think = Callable[[Part], Awaitable[Mapping[int, Answer]]]
-# Excludes a lançamento that is the same as another one, for a conferência, as whoever tapped (exclusion.py).
-Exclude = Callable[[int, int, int], None]
+# Excludes lançamentos together for a conferência, as whoever tapped (exclusion.py): one that is the same as another one, or parcelas of a purchase.
+Exclude = Callable[[Collection[int], int | None, int], None]
 
 
 class Settled(Exception):
@@ -138,12 +141,14 @@ class Answered:
     recorded: tuple[int, ...] = ()  # the lançamentos that were made, or are it
     left: int = 0  # movimentos that are to be none
     open: int = 0  # movimentos that something else is asked about now
+    said: str = ""  # what was done, when it is no lançamento that was made
 
 
 class Reconciling:
     def __init__(self, store: Store) -> None:
         self._store, self._db, self._kept = store, store.db, Conferencias(store)
         self._transfers = Transfers(self)
+        self._parcelas = InParcelas(store)
 
     async def compare(self, think: Think | None = None, *, later: bool = False) -> None:
         """All there is to do now. `think`: None, there is no model, and what needs it waits for people. `later`: it cannot be
@@ -189,21 +194,27 @@ class Reconciling:
                 )
             if not done:
                 open_ones = [each for each in open_ones if each.id not in ours.held]
-                entered = [_entered(each) for each in left if each.came != "later" and each.id not in ours.held]  # fmt: skip
+                entered = [_entered(each) for each in left if each.id not in ours.held]
+                done = self._of_told_purchases(number, entered)
+            if not done:
+                entered = [each for each in entered if not each.in_parcelas]
                 told = self._told(entered)
                 entered, pairs = self._certain(entered, told)
                 # After what is certain was done: it may leave these alone with each other.
                 for movimento, one_told in (pairs or equal(entered, told))[:AT_ONCE]:
                     self._link(number, movimento, one_told, "program")
                     done += 1
+                done = done or self._of_told_purchases(number, entered)
                 if not done and row["step"] == "comparing":
-                    done = self._by_itself(number, open_ones, told)
+                    done = self._by_itself(number, open_ones, told, left)
             if done:
                 self._store.items_changed([one(db, number).place])
                 return True
             if open_ones and waits_for_model and row["step"] == "comparing":
                 return False
-            waits = any(each.came == "waits" for each in left) or one(db, number).files_wait
+            self._parcelas.look_for_missing(number, there)
+            now = one(db, number)
+            waits = bool(now.came["waits"] or now.files_wait or now.not_come)
             step: Step = "asking" if waits else "finished"
             self._kept.go_on(number, step, {"comparing", "asking"} - {step})
             return False
@@ -226,6 +237,43 @@ class Reconciling:
                 replace(each, isnt=each.isnt | {wrong[each.id]}) if each.id in wrong else each
                 for each in entered
             ]
+
+    def _of_told_purchases(self, number: int, entered: Sequence[Entered]) -> int:
+        """The parcelas of purchases that are in the ledger (inparcelas.py), and those that a person excluded. -> how many were settled."""
+        ours = [each for each in entered if each.in_parcelas]
+        pairs = self._parcelas.sure(ours)[:AT_ONCE]
+        for movimento, fit in pairs:
+            self._settle_parcela(number, movimento, self._parcelas.line(movimento), fit, "program")
+        if pairs:
+            return len(pairs)
+        done = 0
+        for each in ours:
+            if (gone := self._parcelas.out(self._parcelas.line(each))) is not None:
+                self._keep(each.id, gone, "program", None)
+                done += 1
+        for each in entered:
+            if done == 0 and each.conta < 0 and not each.parcela and (found := self._parcelas.unnumbered(each)):  # fmt: skip
+                self._settle_parcela(number, each, *found, "program")
+                done += 1
+        return done
+
+    def _settle_parcela(
+        self,
+        number: int,
+        movimento: Entered,
+        line: inparcelas.Line,
+        fit: inparcelas.Fit,
+        said_by: SaidBy,
+        by: int | None = None,
+        exclude: Exclude | None = None,
+    ) -> int:
+        changes: dict[str, Any] = {"cartao_id": line.cartao.id, "method": "credit_card"}
+        digits = self._db.value("SELECT digits FROM movimentos WHERE id = ?1", movimento.id)
+        if (person := self._user_of(line.cartao.id, digits)) is not None:
+            changes["user_id"] = person
+        entry = self._parcelas.settle(number, line, fit, changes, by, _of_a_purchase(exclude))
+        self._keep(movimento.id, entry, said_by, self._last_change(entry))
+        return entry
 
     # --- 1. what an earlier extrato had ---
 
@@ -367,9 +415,25 @@ class Reconciling:
         return found
 
     def _link(
-        self, number: int, movimento: Entered, told: Told, said_by: SaidBy, by: int | None = None
-    ) -> None:
-        """This lançamento is this movimento: it is put right as a person would do it in the app. `by`: who said so."""
+        self,
+        number: int,
+        movimento: Entered,
+        told: Told,
+        said_by: SaidBy,
+        by: int | None = None,
+        exclude: Exclude | None = None,
+    ) -> int:
+        """This lançamento is this movimento: it is put right as a person would do it in the app. `by`: who said so. -> the lançamento, which of a purchase
+        in parcelas is the one of this fatura."""
+        if movimento.in_parcelas and not previstos.of_transactions(self._db, [told.id]):
+            line = self._parcelas.line(movimento)
+            fit = next((one for one in self._parcelas.fits(line) if one.entry == told.id), None)
+            if fit is None:
+                raise NotOffered
+            try:
+                return self._settle_parcela(number, movimento, line, fit, said_by, by, exclude)
+            except NeedsTap as exc:
+                raise NotOffered from exc
         row = self._db.row("SELECT * FROM transactions WHERE id = ?1", told.id)
         day = happened(movimento, row["occurred_on"])
         changes: dict[str, Any]
@@ -400,6 +464,7 @@ class Reconciling:
             by=by,
         )
         self._keep(movimento.id, told.id, said_by, self._last_change(told.id))
+        return told.id
 
     def _as_on_a_card(
         self, row: Row, movimento: Entered, cartao: int
@@ -414,10 +479,21 @@ class Reconciling:
         if (person := self._user_of(cartao, its["digits"])) is not None:
             changes["user_id"] = person
         if row["kind"] == "refund" and row["refund_of"] is None:
-            of = refunding.find(self._db, cartao, movimento.day, movimento.cents, its["text"])
+            of = refunding.find(
+                self._db,
+                cartao,
+                movimento.day,
+                movimento.cents,
+                its["text"],
+                self._last_of(cartao, movimento.month),
+            )
             if of is not None and of.purchase is not None:
                 changes["refund_of"] = of.purchase
-        return changes, movimento.day
+        return changes, row["occurred_on"] if movimento.in_parcelas else movimento.day
+
+    def _last_of(self, cartao: int, month: str | None) -> date | None:
+        """The last day of a fatura."""
+        return Cartoes(self._store).ever(cartao).closing(month) - timedelta(days=1) if month else None  # fmt: skip
 
     def _user_of(self, cartao: int, digits: str | None) -> int | None:
         """Who uses the card with these last digits."""
@@ -426,7 +502,11 @@ class Reconciling:
         )
 
     def _last_change(self, entry: int) -> int:
-        return self._db.value("SELECT max(id) FROM entry_changes WHERE transaction_id = ?1", entry)
+        """Of it, or of all its purchase."""
+        return self._db.value(
+            "SELECT max(h.id) FROM transactions t JOIN entry_changes h ON h.transaction_id = t.id OR h.purchase_id = t.purchase_id WHERE t.id = ?1",
+            entry,
+        )
 
     def _keep(
         self,
@@ -472,7 +552,9 @@ class Reconciling:
 
     # --- 3 and 4. what the bank's words say ---
 
-    def _by_itself(self, number: int, open_ones: Sequence[Seen], told: list[Told]) -> int:
+    def _by_itself(
+        self, number: int, open_ones: Sequence[Seen], told: list[Told], left: Sequence[Seen]
+    ) -> int:
         """-> how many were settled, or left to people."""
         holders = self._holders()
         done, added_up = 0, set[int]()
@@ -488,6 +570,12 @@ class Reconciling:
                 continue
             entered = _entered(each)
             on_a_card = each.conta < 0
+            if entered.in_parcelas and (leader := self._parcelas.leader(each, left)) is not None:
+                # What is asked of that one settles this one as well.
+                if leader.doubt is not None:
+                    self._wait(each, Doubt("what_for"), waits_for=leader.id)
+                    done += 1
+                continue
             if on_a_card:
                 came_to = self._on_a_card(number, each, open_ones)
                 done += came_to == "done"
@@ -509,6 +597,8 @@ class Reconciling:
                     self._add(number, each, again, "program")
                 done += 1
                 continue
+            if done and entered.in_parcelas:
+                break  # what was done may be the purchase of this one
             if not (on_a_card and each.cents > 0) and self._as_expected(number, each):
                 done += 1
                 continue
@@ -560,6 +650,9 @@ class Reconciling:
         back = each.cents > 0
         if back and any(one.conta < 0 and one.cents < 0 for one in open_ones):
             return "later"
+        if not back and (rest := self._parcelas.ahead(each)):
+            self._wait(each, Doubt("ahead", tuple(one.rows[0].id for one in rest)))
+            return "done"
         if (fee := cardwords.fee(each.text)) is not None:
             bank = bank_of(self._db, each.conta) or cartao.name
             category = self._charges(bank, fee)
@@ -571,7 +664,14 @@ class Reconciling:
             return "done"
         if not back:
             return ""
-        found = refunding.find(self._db, cartao.id, each.day, each.cents, each.text)
+        found = refunding.find(
+            self._db,
+            cartao.id,
+            each.day,
+            each.cents,
+            each.text,
+            self._last_of(cartao.id, each.month),
+        )
         if found is None:
             return ""
         new = New("refund", found.counterparty, found.category, "credit_card", found.description, refund_of=found.purchase)  # fmt: skip
@@ -725,7 +825,7 @@ class Reconciling:
         """The bank names somebody whom the casa expects to pay, or to be paid by, about now, with that amount. -> was it settled, or
         left to people?"""
         kind = "income" if each.cents > 0 else "expense"
-        found = confirming.named(self._store, kind=kind, cents=abs(each.cents), day=each.day, text=each.text)  # fmt: skip
+        found = confirming.named(self._store, kind=kind, cents=abs(each.cents), day=self._parcelas.day(each), text=each.text)  # fmt: skip
         if not found:
             return False
         one = found[0]
@@ -825,7 +925,7 @@ class Reconciling:
     def _add(self, number: int, each: Seen, new: New, said_by: SaidBy) -> None:
         """Nobody told it. Its amount and its day are the bank's. It may be a previsto that waits, which it confirms, or that somebody
         confirmed, whose lançamento it puts right."""
-        store = self._store
+        store, day = self._store, self._parcelas.day(each)
         expected = confirming.match(
             store,
             kind=new.kind,
@@ -833,7 +933,7 @@ class Reconciling:
             counterparty=new.counterparty,
             category=new.category,
             description=new.description,
-            day=each.day,
+            day=day,
         )
         party = normalize(new.counterparty)
         had = [
@@ -842,7 +942,7 @@ class Reconciling:
                 store,
                 kind=new.kind,
                 cents=abs(each.cents),
-                day=each.day,
+                day=day,
                 is_party=lambda name: normalize(name) == party,
             )  # fmt: skip
             if one.transaction_id not in each.isnt and not self._is_settled(one.transaction_id)
@@ -858,7 +958,7 @@ class Reconciling:
         if (surely := expected.surely) is not None:
             # What it is called is what the casa calls it: only the bank told it.
             new = replace(new, category=surely.category, description=surely.name, counterparty=surely.counterparty)  # fmt: skip
-            confirming.settle(store, surely, self._record(number, each, new, said_by), None)
+            confirming.settle(store, surely, self._record(number, each, new, said_by, alone=True), None)  # fmt: skip
             return
         if expected.perhaps:
             self._wait(each, Doubt("expected", counterparty=new.counterparty))
@@ -877,9 +977,11 @@ class Reconciling:
         new: New,
         said_by: SaidBy,
         person: int | None = None,
+        *,
+        alone: bool = False,
     ) -> int:
         """-> the lançamento that this movimento becomes. `person`: who said what it is. It is of whoever has the conta, and of
-        them when several do."""
+        them when several do. A parcela brings those after it, unless it is `alone`: a fixo tells the next ones."""
         store = self._store
         movimento = each.movimento if isinstance(each, Waiting) else each.id
         cartao = cartao_of(each.conta)
@@ -895,13 +997,19 @@ class Reconciling:
             method = "credit_card"
             of = self._user_of(cartao, each.digits) or self._holder(cartao) or of
         category = store.find_category(new.category) if new.category else None
+        entered = _entered(each)
+        divided = entered.in_parcelas and new.kind == "expense" and not alone
+        # "Loja Azul 03/10" would be the name of the fourth one too.
+        called = cardwords.without_parcela if divided else str
         entry = store.add(
             kind=new.kind,
             amount=_reais(each.cents),
             currency="BRL",
-            occurred_on=each.day,
-            description=new.description,
-            counterparty=new.counterparty,
+            occurred_on=self._parcelas.day(each),
+            plan=self._parcelas.plan(self._parcelas.line(entered)) if divided else None,
+            apart=True,
+            description=called(new.description),
+            counterparty=called(new.counterparty),
             method=method,
             user_id=of,
             category_id=category["id"] if category else None,
@@ -961,6 +1069,7 @@ class Reconciling:
         if not left:
             return None
         # An estorno on a fatura gives back one of the purchases, which come first.
+        left = [each for each in left if self._parcelas.leader(each, left) is None]
         bought = [each for each in left if each.conta > 0 or each.cents < 0]
         left = (bought or left)[:AT_A_TIME]
         items = self._items(left)
@@ -1001,7 +1110,9 @@ class Reconciling:
         free: Sequence[tuple[Told, Row]],
         seen: Mapping[int, int | None],
     ) -> Item:
-        """With the lançamentos of about its day that went the same way and are at all like it."""
+        """With the lançamentos of about its day that went the same way and are at all like it. Of a parcela they are purchases."""
+        if entered.in_parcelas:
+            return Item(entered, text, self._parcelas.candidates(entered))
 
         def is_covered(told: Told) -> bool:
             return self._is_covered(entered.conta, told.day)
@@ -1072,9 +1183,13 @@ class Reconciling:
                 if not there <= shown:
                     continue
                 if isinstance(answer, Is):
-                    if answer.told not in {told for told, _ in there}:
+                    its = next((one for one in now[number].candidates if one.told == answer.told), None)  # fmt: skip
+                    if its is None:
                         continue
-                    self._link(row["id"], _entered(left[number]), answer.told, "model")
+                    if its.asks:
+                        self._wait(left[number], Doubt("which", (its.told.id,)))
+                    else:
+                        self._link(row["id"], _entered(left[number]), answer.told, "model")
                 elif isinstance(answer, New):
                     self._add(row["id"], left[number], answer, "model")
                 else:
@@ -1194,6 +1309,8 @@ class Reconciling:
         day = self._db.value("SELECT occurred_on FROM transactions WHERE id = ?1", entry)
         if day is None:
             return None
+        if movimento.in_parcelas:
+            return next((one.told for one in self._parcelas.candidates(movimento) if one.told.id == entry), None)  # fmt: skip
         there = self._free([replace(movimento, day=day)], elsewhere=True)
         ways = [told for told, _ in there if told.id == entry]
         return next((told for told in ways if told.cents * movimento.cents > 0), next(iter(ways), None))  # fmt: skip
@@ -1206,16 +1323,28 @@ class Reconciling:
         exclude: Exclude | None = None,
     ) -> Answered:
         recorded, left, still = [], 0, 0
-        for doubt, what in each:
+        together = _of_a_purchase(exclude)
+        # The first parcela of a purchase brings the others.
+        for doubt, what in sorted(each, key=lambda one: one[0].parcela or (0, 0)):
             made: int | None = None
+            if doubt.why == "not_come":
+                if what == LEAVE:
+                    raise NotOffered
+                try:
+                    said = self._parcelas.did_not_come(number, doubt, str(what), person, together)
+                except NeedsTap as exc:
+                    raise NotOffered from exc
+                self._after(number)
+                return Answered(number, open=int(said is None), said=said or "")
             if what == LEAVE:
-                self._store.settle_pending(doubt.id, "discarded", person)
-                left += 1
+                left += self._leave(number, doubt, person)
                 continue
             if isinstance(what, Told):
-                self._store.settle_pending(doubt.id, "recorded", person, None, what.id)
-                self._link(number, _entered(doubt), what, "person", person)
-                made = what.id
+                made = self._is(number, doubt, what, person, exclude)
+            elif doubt.why == "ahead" and isinstance(what, str) and what != OTHER:
+                made = self._pay_ahead(number, doubt, int(what.removeprefix("ahead:")), person, exclude)  # fmt: skip
+            elif isinstance(what, New) and (of_it := self._found_since(doubt)) is not None:
+                made = self._is(number, doubt, of_it, person)
             elif doubt.why == "twice" and what in (SAME, OTHER):
                 made = self._told_twice(number, doubt, what == SAME, person, exclude)
             elif what == OTHER:
@@ -1230,6 +1359,51 @@ class Reconciling:
         self._after(number)
         return Answered(number, tuple(recorded), left, still)
 
+    def _is(
+        self, number: int, doubt: Waiting, told: Told, person: int, exclude: Exclude | None = None
+    ) -> int:
+        self._store.settle_pending(doubt.id, "recorded", person, None, told.id)
+        made = self._link(number, _entered(doubt), told, "person", person, exclude)
+        if made != told.id:  # another parcela of that purchase
+            self._db.run("UPDATE pending_entries SET transaction_id = ?2 WHERE id = ?1", doubt.id, made)  # fmt: skip
+        return made
+
+    def _leave(self, number: int, doubt: Waiting, person: int) -> int:
+        """No lançamento is to be made, and none of the later parcelas of the same purchase either."""
+        those = [doubt.id]
+        if doubt.parcela is not None:
+            those += [
+                each.id
+                for each in all_waiting(self._db, number)
+                if each.draft.get("waits_for") == doubt.movimento
+            ]
+        for each in those:
+            self._store.settle_pending(each, "discarded", person)
+        return 1
+
+    def _found_since(self, doubt: Waiting) -> Told | None:
+        """The purchase that an answer to another parcela just recorded."""
+        entered = _entered(doubt)
+        if not entered.in_parcelas:
+            return None
+        found = self._parcelas.sure([entered])
+        return self._one_of(entered, found[0][1].entry) if found else None
+
+    def _pay_ahead(
+        self, number: int, doubt: Waiting, entry: int, person: int, exclude: Exclude | None
+    ) -> int:
+        cartao = cartao_of(doubt.conta)
+        changes = {"cartao_id": cartao, "method": "credit_card"}
+        try:
+            made = self._parcelas.pay_ahead(number, doubt, entry, changes, person, _of_a_purchase(exclude))  # fmt: skip
+        except NeedsTap as exc:
+            raise NotOffered from exc
+        if made is None:
+            raise NotOffered
+        self._store.settle_pending(doubt.id, "recorded", person, None, made)
+        self._keep(doubt.movimento, made, "person", self._last_change(made))
+        return made
+
     def _told_twice(
         self, number: int, doubt: Waiting, same: bool, person: int, exclude: Exclude | None
     ) -> int | None:
@@ -1239,7 +1413,7 @@ class Reconciling:
         if same:
             if exclude is None:
                 raise NotOffered
-            exclude(second, first, number)
+            exclude([second], first, number)
         elif "to_or_from" in doubt.draft:
             self._transfers.refuse(doubt.movimento, second, self._left(number))
         elif (told := self._one_of(_entered(doubt), second)) and told.cents == doubt.cents:
@@ -1332,7 +1506,7 @@ class Reconciling:
                 counterparty=new.counterparty,
                 category=new.category,
                 description=new.description,
-                day=doubt.day,
+                day=self._parcelas.day(doubt),
             )
             may_be += [
                 one
@@ -1350,7 +1524,7 @@ class Reconciling:
             elif expected.perhaps and not doubt.draft.get("not_expected"):
                 self._ask_instead(replace(said, why="expected"))
                 return None
-        entry = self._record(number, doubt, new, "person", person)
+        entry = self._record(number, doubt, new, "person", person, alone=surely is not None)
         if surely is not None:
             confirming.settle(self._store, surely, entry, person)
         return entry
@@ -1443,7 +1617,12 @@ def _reais(cents: int) -> Decimal:
 
 def _entered(each: Seen | Waiting) -> Entered:
     number = each.movimento if isinstance(each, Waiting) else each.id
-    return Entered(number, each.day, each.cents, each.conta, each.called, each.isnt)
+    return Entered(number, each.day, each.cents, each.conta, each.called, each.isnt, each.month, each.parcela)  # fmt: skip
+
+
+def _of_a_purchase(exclude: Exclude | None) -> inparcelas.Exclude | None:
+    """Parcelas are excluded because of what happened to their purchase, and not for being another lançamento."""
+    return None if exclude is None else lambda those, number: exclude(those, None, number)
 
 
 @dataclass(frozen=True)
@@ -1479,7 +1658,7 @@ def _sides(
     nheww filled in is a guess, and any other of the same person's may be right. Of a transferência only the sides that
     are known: with one, nobody can say that the other is this conta. `payers`: the contas of whoever paid or received;
     `receivers`: those of whoever a transferência went to.
-    What was bought by credit card is on a fatura, but for the parcelas of a purchase that was told: those are not compared yet (#83). Of the payment of a
+    What was bought by credit card is on a fatura. The parcelas of a purchase are compared by their number (inparcelas.py), and not here. Of the payment of a
     fatura both sides are known, whoever told it."""
     facts = Facts(row["kind"], row["method"], None, None, row["cartao_id"])
     if row["method"] == "credit_card" and row["kind"] in FILED and row["parcelas"] == 1:

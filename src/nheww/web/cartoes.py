@@ -233,8 +233,6 @@ def _bank(one: faturas.Sent) -> BankFatura:
         says_total=one.says_total,
         waits=one.waits.count,
         waits_amount=fmt_cents(one.waits.cents) if one.waits.count else None,
-        parcelas=one.parcelas.count,
-        parcelas_amount=fmt_cents(one.parcelas.cents) if one.parcelas.count else None,
     )
 
 

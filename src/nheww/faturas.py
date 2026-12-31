@@ -30,14 +30,14 @@ if TYPE_CHECKING:
 
 # A fatura `e` with a better one of the same month. The one with the later days is better also when neither is known to be open: an open one that somebody sends after
 # the closing may not say what it was.
-_OVER = (
+OVER = (
     "(EXISTS (SELECT 1 FROM extratos n JOIN conferencias nf ON nf.id = n.conferencia_id"
     " WHERE n.cartao_id = e.cartao_id AND n.month = e.month AND n.id <> e.id AND NOT n.held AND nf.undone_at IS NULL"
     " AND nf.step <> 'collecting' AND (NOT n.is_open, n.last_day, n.id) > (NOT e.is_open, e.last_day, e.id)))"
 )
 # What such a one had (movimento `m` of `e`) that the later one does not have.
 LEFT = (
-    f"({_OVER} AND NOT EXISTS (SELECT 1 FROM movimentos s WHERE s.same_as = m.id)"
+    f"({OVER} AND NOT EXISTS (SELECT 1 FROM movimentos s WHERE s.same_as = m.id)"
     " AND NOT EXISTS (SELECT 1 FROM conciliacoes l WHERE l.by_twin = m.id))"
 )
 
@@ -63,7 +63,6 @@ class Sent:
     on_it: frozenset[int]  # lançamentos
     paid_on_it: frozenset[int]  # transferências that are listed on it: they pay the one before
     waits: Left
-    parcelas: Left  # of purchases that nobody told
     checked: bool
 
 
@@ -110,10 +109,9 @@ def sent(db: Database, cartao: int, first: str, last: str) -> dict[str, Sent]:
 def _sent(db: Database, row: Row) -> Sent:
     on_it, paid = set(), set()
     waits: list[int] = []
-    parcelas: list[int] = []
     spent = 0
     for each in db.rows(
-        "SELECT m.cents, m.text, m.parcela, c.movimento_id IS NOT NULL OR COALESCE(p.status = 'discarded', 0) AS settled,"
+        "SELECT m.cents, m.text, c.movimento_id IS NOT NULL OR COALESCE(p.status = 'discarded', 0) AS settled,"
         " t.id AS entry, t.kind FROM movimentos m"
         " LEFT JOIN conciliacoes c ON c.movimento_id = COALESCE(m.same_as, m.id)"
         " LEFT JOIN pending_entries p ON p.movimento_id = COALESCE(m.same_as, m.id) AND p.asked_by IS NULL"
@@ -126,7 +124,7 @@ def _sent(db: Database, row: Row) -> Sent:
         if each["entry"] is not None:
             (paid if each["kind"] == "transfer" else on_it).add(each["entry"])
         elif not each["settled"]:
-            (waits if each["parcela"] is None else parcelas).append(0 if pays else -each["cents"])
+            waits.append(0 if pays else -each["cents"])
     total = None if row["closing_cents"] is None else -row["closing_cents"]
     return Sent(
         extrato=row["id"],
@@ -138,7 +136,6 @@ def _sent(db: Database, row: Row) -> Sent:
         on_it=frozenset(on_it),
         paid_on_it=frozenset(paid),
         waits=Left(len(waits), sum(waits)),
-        parcelas=Left(len(parcelas), sum(parcelas)),
         checked=bool(row["checked"]),
     )
 

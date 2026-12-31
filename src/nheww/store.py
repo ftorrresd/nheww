@@ -800,7 +800,7 @@ class Store:
         the purchase and the days and amounts of the plan. (`installments` alone divides the
         `amount` into so many.) Parcelas that a purchase of the ledger lacks join that purchase: the
         line of a fatura after the one of the month before. They take its moment of recording too: a
-        purchase has one.
+        purchase has one. `apart`: never, because it is known to be another purchase.
 
         `cartao_id` is which credit card it was paid with, or None for one that is not registered;
         left out, nobody said (see _cartao). So `conta_id`, the conta the money left or reached,
@@ -848,7 +848,7 @@ class Store:
                     }
                 )
             else:
-                joined = self._lacking(divided, f["kind"], counterparty_id, f.get("cartao_id"))
+                joined = None if f.get("apart") else self._lacking(divided, f["kind"], counterparty_id, f.get("cartao_id"))  # fmt: skip
                 if joined is not None:
                     there = self.db.row(
                         "SELECT recorded_at, occurred_at FROM transactions WHERE purchase_id = ?1"
@@ -1256,6 +1256,86 @@ class Store:
                 )
                 self.entries_changed("id = ?1", tx_id)
         return after
+
+    def arrange(
+        self,
+        tx_id: int,
+        parcelas: Mapping[int, tuple[date, int | None]],
+        changes: dict[str, Any],
+        *,
+        conferencia: int,
+        by: int | None = None,
+        plan: tuple[int, str, int] | None = None,
+        number: int | None = None,
+        whole: bool = False,
+        always: bool = True,
+        done: str = "conferido",
+    ) -> None:
+        """Put the purchase of an entry as a fatura says it is (inparcelas.py): each of these `parcelas` on its day, with its cents unless they stay. One that is not there is added, like the
+        entry. No other is touched, and none is taken away. `changes`: columns of all of them.
+
+        `plan`: into how many it was divided, and the month and the day of the month it began. `number`: which parcela the entry becomes, when it was in none.
+        `whole`: it is told as done to the purchase, and otherwise to the entry. `always`: also when nothing changed."""
+        with self.db.transaction():
+            were = self.rows_of(tx_id)
+            before = self._transaction(tx_id, whole=whole)
+            assert before is not None  # noqa: S101 - it was found just now
+            if plan is not None:
+                its = self.db.value("SELECT purchase_id FROM transactions WHERE id = ?1", tx_id)
+                if its is None:
+                    its = self.db.value(
+                        "INSERT INTO purchases (parcelas, month, day_of_month) VALUES (?1, ?2, ?3) RETURNING id",
+                        *plan,
+                    )
+                else:
+                    self.db.run(
+                        "UPDATE purchases SET parcelas = ?2, month = ?3, day_of_month = ?4 WHERE id = ?1",
+                        its,
+                        *plan,
+                    )
+                if number is not None:
+                    self.db.run(
+                        "UPDATE transactions SET purchase_id = ?2, parcela = ?3 WHERE id = ?1",
+                        tx_id,
+                        its,
+                        number,
+                    )
+            like = self.db.row(self._ROW_SELECT + " WHERE t.id = ?1", tx_id)
+            assert like is not None  # noqa: S101 - as above
+            there = {row["parcela"]: row for row in self._corrected(tx_id, True)}
+            new = []
+            for which, (day, cents) in sorted(parcelas.items()):
+                row = there.get(which)
+                if row is None:
+                    one = self._add_row({**dict(like), "id": None, "parcela": which})
+                    row = self.db.row(self._ROW_SELECT + " WHERE t.id = ?1", one)
+                    assert row is not None  # noqa: S101 - it was added above
+                    new.append(one)
+                wanted = changes | {"amount_cents": row["amount_cents"] if cents is None else cents}
+                if day != row["occurred_on"] or any(row[name] != to for name, to in wanted.items()):
+                    self._correct_row(row, wanted, day, "none" if day != row["occurred_on"] else None)  # fmt: skip
+            touched = self.differences(were, tx_id)
+            if not touched and not always:
+                return
+            after = self._transaction(tx_id, whole=whole)
+            assert after is not None  # noqa: S101 - as above
+            added = done == "registrado"
+            fields = [
+                {"field": name, "before": before[name], "after": after[name]}
+                for name in _TOLD
+                if before[name] != after[name] and not added
+            ]
+            self.keep_change(
+                new[0] if added else tx_id,
+                done,
+                by,
+                None,
+                fields,
+                whole=len(new) > 1 if added else whole,
+                conferencia=conferencia,
+                touched=touched,
+            )
+            self.entries_changed("id = ?1", tx_id)
 
     @staticmethod
     def _split(cents: int, count: int) -> list[int]:

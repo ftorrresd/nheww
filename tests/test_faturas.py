@@ -338,17 +338,6 @@ async def lua(casa, phone, first: str, closed: str, apart: bool) -> None:
 # --- parcelas ------------------------------------------------------------------------------------------------------
 
 
-async def test_a_parcela_that_nobody_told_is_in_the_sum_and_waits_for_nothing(casa, ana):
-    cartao = await lua_azul(ana)
-    await bought(ana, "2026-11-12", "45")
-    seen = await checked(casa, ana, the_fatura(LUNCH, ("20260910", "-100.00", "LOJA LUA 03/10"), total=145))
-    one = seen["conferencia"]
-    assert (came(seen), one["step"], one["later"], one["later_amount"]) == (["later", "right"], "finished", 1, "100,00")
-    assert seen["movimentos"][0]["parcela"] == "3/10"
-    now = (await fatura(ana, cartao, "2026-11"))["fatura"]
-    assert (now["total"], now["sent"]["parcelas_amount"], count(casa)) == ("145,00", "100,00", 1)
-
-
 # --- undoing it ----------------------------------------------------------------------------------------------------
 
 
@@ -439,7 +428,7 @@ async def test_a_printed_fatura_comes_to_its_total(casa, ana):
     assert ("13", "expense", "Loja Azul", "170,00", "Bruno") in found
     assert ("20", "refund", "Padaria Lua", "22,50", "Ana") in found  # nothing but the minus says so
     assert {("21", "expense", "Banco Lua", "60,00", "Ana"), ("21", "refund", "Banco Lua", "60,00", "Ana")} <= found
-    assert [one["later"] for one in [seen["conferencia"]]] == [0]  # a discount on the yearly fee is no parcela
+    assert not any(one["parcela"] for one in seen["movimentos"])  # a discount on the yearly fee is no parcela
     assert next(one["text"] for one in seen["movimentos"] if one["amount"] == "15,60") == "HOTEL SOL LISBOA PT"
     assert (await figures(ana, "2026-11"))["spending"] == "208,90"
 

@@ -17,20 +17,23 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from functools import cached_property
 from typing import Any
 
 from . import bankwords, confirming, faturas
 from .cartoes import Cartoes
+from .comparing import Entered
 from .conferencias import Waiting, all_waiting, answered, bank_of
 from .contas import Contas
+from .inparcelas import Ahead, InParcelas, Row
 from .previstos import Previsto
 from .settling import FILED, New, may_be_new
 from .store import Store
 from .text import fmt_cents, normalize
 
 PLAIN = ("what_for", "unclear")  # all that is asked is what it was
-ONE_EACH = ("which", "expected", "twice")  # about one movimento and no other
+ONE_EACH = ("which", "expected", "twice", "ahead", "not_come")  # about one movimento and no other
 SHOWN = 5  # categorias offered at once; the others are a tap away
 OTHER, LEAVE, SAME = "other", "leave", "same"
 
@@ -45,6 +48,7 @@ class Option:
     gives: New | None = None
     entry: int | None = None
     previsto: Previsto | None = None
+    excludes: bool = False  # something, which nobody does but with a tap
 
 
 @dataclass(frozen=True)
@@ -57,8 +61,8 @@ class Question:
 
     @property
     def by_tap(self) -> bool:
-        """Do only its answers serve? One of them excludes a lançamento, which nobody does but with a tap."""
-        return self.doubts[0].why == "twice" and any(one.code == SAME for one in self.options)
+        """Do only its answers serve? One of them excludes a lançamento, or there is nothing else to say."""
+        return self.doubts[0].why == "not_come" or any(one.excludes for one in self.options)
 
     @property
     def id(self) -> int:
@@ -133,7 +137,11 @@ class Asking:
 
     def _question(self, those: Sequence[Waiting]) -> Question:
         first = those[0]
-        known = self._entries(first) if first.why in ("which", "twice") else []
+        if first.why == "not_come":
+            return self._not_come(first)
+        if first.why == "ahead" and (rest := InParcelas(self._store).ahead(first)):
+            return self._ahead(first, rest)
+        known = [dict(e) for e in self._entries(first)] if first.why in ("which", "twice") else []
         expected = self.expected(first) if first.why == "expected" else []
         plain = first.why in PLAIN or (first.why in ONE_EACH and not known and not expected)
         said = f"{_happened(those, self._db.today())} "
@@ -147,11 +155,68 @@ class Asking:
             self._options(first, known, expected),
         )
 
+    def _ahead(self, one: Waiting, rest: Sequence[Ahead]) -> Question:
+        said = f"{_happened([one], self._db.today())} "
+        single = len(rest) == 1
+        what = f"É o pagamento adiantado {_of_those(rest[0])}?" if single else "É o pagamento adiantado de qual compra?"  # fmt: skip
+        return Question(
+            (one,),
+            said + what,
+            (
+                *(
+                    Option(f"ahead:{each.rows[0].id}", "Sim" if single else _capital(_those(each)), excludes=True)
+                    for each in rest
+                ),
+                Option(OTHER, "Não, foi outra coisa" if single else "Nenhuma destas"),
+            ),
+        )  # fmt: skip
+
+    def _not_come(self, one: Waiting) -> Question:
+        """About a parcela that is not on its fatura (inparcelas.py)."""
+        parcelas = InParcelas(self._store)
+        its, rows = parcelas.rest(one)
+        number, count = one.parcela or (1, 1)
+        month = _MONTHS[int((one.month or "0000-01")[5:]) - 1]
+        said = f"A parcela {number} de {count} de {its.party}, {_reais(one.cents)}, não veio na fatura de {month}. "
+        several = len(rows) > 1
+        if one.draft.get("ahead") is None:
+            return Question(
+                (one,),
+                said + "O que aconteceu?",
+                (
+                    Option("later", "Ainda vai vir"),
+                    Option("ahead", "Já foi paga antes"),
+                    Option("cancelled", "A compra foi cancelada", excludes=True),
+                ),
+            )
+        if one.draft["ahead"] == "asked" and several:
+            return Question(
+                (one,),
+                said + "O que foi pago antes?",
+                (
+                    Option("ahead:one", "Só esta parcela"),
+                    Option("ahead:rest", f"Todas, da {rows[0].number} à {rows[-1].number}"),
+                ),
+            )
+        paid = f"Em qual fatura foram pagas as parcelas da {rows[0].number} à {rows[-1].number}?" if one.draft["ahead"] == "rest" and several else "Em qual fatura ela foi paga?"  # fmt: skip
+        return Question(
+            (one,),
+            said + paid,
+            tuple(
+                Option(f"paid:{each}", "Nesta mesma" if each == one.month else f"Na de {_MONTHS[int(each[5:]) - 1]}", excludes=True)
+                for each in parcelas.before(one)
+            ),
+        )  # fmt: skip
+
     def _asked(
         self, one: Waiting, known: Sequence[dict[str, Any]], expected: Sequence[Previsto]
     ) -> str:
         came_in = one.cents > 0
         match one.why:
+            case "which" if len(known) == 1 and one.parcela and one.cents < 0:
+                return f"É da compra {_entry(known[0])}, que já está registrada?"
+            case "which" if one.parcela and one.cents < 0:
+                return "É de uma destas compras, que já estão registradas?"
             case "which" if len(known) == 1:
                 return f"É o mesmo que {_entry(known[0])}, que já está registrado?"
             case "which":
@@ -186,15 +251,20 @@ class Asking:
         match one.why:
             case "which":
                 single = len(known) == 1
+                yes, no, none = (
+                    ("É essa", "É outra compra", "Nenhuma destas")
+                    if one.parcela and one.cents < 0
+                    else ("É o mesmo", "É outro", "Nenhum destes")
+                )
                 return (
                     *(
-                        Option(f"same:{e['id']}", "É o mesmo" if single else _entry(e), entry=e["id"])
+                        Option(f"same:{e['id']}", yes if single else _entry(e), entry=e["id"], excludes=e.get("surplus", False))
                         for e in known
                     ),
-                    Option(OTHER, "É outro" if single else "Nenhum destes"),
+                    Option(OTHER, no if single else none),
                 )  # fmt: skip
             case "twice":
-                return Option(SAME, "É, exclua uma"), Option(OTHER, "Não, são duas")
+                return Option(SAME, "É, exclua uma", excludes=True), Option(OTHER, "Não, são duas")
             case "expected":
                 single = len(expected) == 1
                 return (
@@ -298,6 +368,8 @@ class Asking:
 
     def _entries(self, one: Waiting) -> list[dict[str, Any]]:
         """The lançamentos it may be that nothing on an extrato is by now."""
+        if one.parcela and one.cents < 0 and one.conta < 0:
+            return self._bought(one)
         return self._db.rows(
             "SELECT t.id, t.amount_cents, t.occurred_on, p.name AS party FROM json_each(?1) j"
             " JOIN transactions t ON t.id = j.value AND t.status = 'confirmed'"
@@ -308,6 +380,26 @@ class Asking:
             one.cents < 0,
         )
 
+    def _bought(self, one: Waiting) -> list[dict[str, Any]]:
+        """The purchases that a parcela may be of, with what each came to and the day it was made."""
+        parcelas = InParcelas(self._store)
+        it = Entered(one.movimento, one.day, one.cents, one.conta, one.called, one.isnt, one.month, one.parcela)  # fmt: skip
+        found = {fit.entry: fit for fit in parcelas.fits(parcelas.line(it))}
+        known = []
+        for entry in self._store.entries([number for number in one.may_be if number in found]):
+            fit = found[entry["id"]]
+            its = fit.purchase
+            known.append(
+                {
+                    "id": entry["id"],
+                    "party": entry["counterparty"],
+                    "amount_cents": sum(r.cents for r in its.there) if its else int(Decimal(entry["amount"]) * 100),
+                    "occurred_on": its.begun if its else fit.day,
+                    "surplus": bool(fit.surplus),
+                }
+            )  # fmt: skip
+        return known
+
     def expected(self, one: Waiting) -> list[Previsto]:
         """The previstos it may be."""
         found = confirming.match(
@@ -317,7 +409,7 @@ class Asking:
             counterparty=party_of(one) or "",
             category=one.draft.get("category"),
             description=one.draft.get("description") or "",
-            day=one.day,
+            day=InParcelas(self._store).day(one),
         )
         return [found.surely] if found.surely else list(found.perhaps)
 
@@ -425,6 +517,9 @@ def _happened(those: Sequence[Waiting], today: date) -> str:
     # Of money that only changed place the bank's words name nobody.
     party = party_of(first) if first.why in (*PLAIN, *ONE_EACH) else None
     whose = f" {_to(method, came_in, party)}" if party else ""
+    if len(those) == 1 and first.parcela and not came_in:
+        number, count = first.parcela
+        return f"Parcela {number} de {count} de uma compra{whose}: {_reais(first.cents)}, em {_day(first.day, today)}."
     if len(those) == 1:
         return f"{one} de {_reais(first.cents)}{whose}, em {_day(first.day, today)}."
     said = f"{len(those)} {several}"
@@ -447,6 +542,27 @@ def _of_what(those: Sequence[Waiting]) -> str:
     if party_of(those[0]) is None:
         return "Veio de quem, e por quê?" if those[0].cents > 0 else f"{were} para quem, e de quê?"
     return f"{were} de quê?"
+
+
+_MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")  # fmt: skip
+
+
+def _numbers(rows: Sequence[Row]) -> tuple[str, bool]:
+    first, last = rows[0].number, rows[-1].number
+    return (f"{first}" if first == last else f"{first} a {last}"), first != last
+
+
+def _those(one: Ahead) -> str:
+    said, several = _numbers(one.rows)
+    return f"{'parcelas' if several else 'parcela'} {said} de {one.purchase.party}"
+
+
+def _of_those(one: Ahead) -> str:
+    return f"{'das' if len(one.rows) > 1 else 'da'} {_those(one)}"
+
+
+def _capital(said: str) -> str:
+    return said[:1].upper() + said[1:]
 
 
 def _entry(row: Any) -> str:

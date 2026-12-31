@@ -1,9 +1,11 @@
 """What the words of a fatura say by themselves (cardwords.py), as the banks write them, with invented shops and people (#82)."""
 
+from datetime import date
+
 import pytest
 
-from nheww import cardwords
-from nheww.extrato import masked
+from nheww import cardfile, cardwords
+from nheww.extrato import Movimento, masked
 
 
 @pytest.mark.parametrize("text", [
@@ -54,3 +56,30 @@ def test_of_the_number_of_a_card_only_the_end_is_left():
 @pytest.mark.parametrize(("text", "what"), [("IOF INTERNACIONAL", "IOF"), ("Repasse de IOF", "IOF"), ('IOF de "LOJA"', "IOF"), ("Juros de rotativo", "Juros do cartão"), ("ANUIDADE 01/12", "Anuidade do cartão"), ("Estorno de anuidade", "Anuidade do cartão"), ("LOJA MULTA", None)])
 def test_what_the_bank_charges_for_itself(text, what):
     assert cardwords.fee(text) == what
+
+
+@pytest.mark.parametrize(("text", "ahead"), [
+    ("ANTECIPACAO DE PARCELAS", True), ("Antecipação LOJA AZUL", True), ("COMPRA ANTECIPADA LOJA AZUL", True), ("PAGTO ANTECIPADO PIX", False), ("LOJA AZUL 03/10", False),
+])  # fmt: skip
+def test_what_was_left_paid_at_once(text, ahead):
+    assert cardwords.paid_ahead(text) == ahead
+
+
+@pytest.mark.parametrize(("line", "read", "closes", "day"), [
+    ("17/01 LOJA AZUL PARC 16/18 120,00", "2026-01-17", "2026-06-20", "2025-01-17"),  # the day of the purchase, 15 months before
+    ("10/09 LOJA AZUL 03/10 300,00", "2026-09-10", "2026-11-28", "2026-09-10"),
+    ("20/12 LOJA AZUL 02/10 300,00", "2026-12-20", "2026-01-28", "2025-12-20"),
+    ("15/06 LOJA AZUL 16/18 120,00", "2026-06-15", "2026-06-20", "2026-06-15"),  # the day of the parcela
+    ("17/01/2026 LOJA AZUL 16/18 120,00", "2026-01-17", "2026-06-20", "2026-01-17"),  # the bank says the year
+])  # fmt: skip
+def test_the_year_of_a_purchase_in_parcelas(line, read, closes, day):
+    one = Movimento(date.fromisoformat(read), -12000, line, lines=(1,))
+    [found] = cardfile.with_cards([one], {1: line}, date.fromisoformat(closes))
+    assert (found.parcela is not None, str(found.day)) == (True, day)
+
+
+@pytest.mark.parametrize(("closes", "parcela"), [("2026-09-27", (4, 6)), ("2026-06-27", None)])
+def test_a_day_that_reads_as_a_parcela(closes, parcela):
+    """A purchase of 4 June: on the fatura of June that is its day, and on the one of September its fourth parcela."""
+    one = Movimento(date(2026, 6, 4), -12000, "LOJA AZUL 04/06")
+    assert cardfile.with_cards([one], {}, date.fromisoformat(closes))[0].parcela == parcela

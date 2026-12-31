@@ -298,7 +298,7 @@ class Cartoes:
                     not_there=frozenset(
                         row.id
                         for row in on[month]
-                        if its and not its.open and row.id not in its.on_it and row.first is None
+                        if its and not its.open and row.id not in its.on_it
                     ),
                 )
             )

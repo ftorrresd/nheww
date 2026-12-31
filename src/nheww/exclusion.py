@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from sqlite3 import Row
@@ -53,11 +54,12 @@ def exclude(
     revision: int,
     *,
     whole: bool = False,
+    only: Collection[int] = (),
     conferencia: int | None = None,
     same_as: int | None = None,
 ) -> None:
     """What the person of this device confirmed, seeing the entry as of `revision`; `whole`: with
-    every other parcela of its purchase, which can only be brought back together. Raises
+    every other parcela of its purchase, which can only be brought back together, or with `only` these. Raises
     store.Outdated if somebody changed it meanwhile. `conferencia`: the one that asked them about it, with which it is undone, and `same_as` the lançamento that it was as well. One that is excluded already stays so, and
     whoever did it first is who did it."""
     db = store.db
@@ -65,10 +67,11 @@ def exclude(
         live = [
             row["id"]
             for row in db.rows(
-                "SELECT id FROM transactions WHERE status = 'confirmed' AND (id = ?1 OR (?2 AND"
+                "SELECT id FROM transactions WHERE status = 'confirmed' AND (id = ?1 OR ((?2 OR id IN (SELECT value FROM json_each(?3))) AND"
                 " purchase_id = (SELECT purchase_id FROM transactions WHERE id = ?1)))",
                 number,
                 whole,
+                list(only),
             )
         ]
         if not live:

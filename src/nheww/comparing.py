@@ -39,6 +39,13 @@ class Entered:
     conta: int  # below zero: a cartão (conferencias.py)
     called: str = ""  # what the bank calls the other side (bankwords.called)
     isnt: frozenset[int] = frozenset()  # the lançamentos that a person said it is not
+    # Of what is on a fatura: its month, and which parcela it is ("3/10"), which inparcelas.py compares and not what is here.
+    month: str | None = None
+    parcela: tuple[int, int] | None = None
+
+    @property
+    def in_parcelas(self) -> bool:
+        return self.parcela is not None and self.cents < 0 and self.conta < 0
 
 
 @dataclass(frozen=True)

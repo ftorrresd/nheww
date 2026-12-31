@@ -9,7 +9,7 @@ who sends the same twice has done it once.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from decimal import Decimal
 from typing import Any, Protocol
 
@@ -120,6 +120,7 @@ def _asks(one: Question) -> dict[str, Any]:
         "more": [AnswerOffered(code=each.code, label=each.label) for each in one.more],
         "more_called": one.more_called,
         "by_tap": one.by_tap,
+        "can_leave": one.doubts[0].why != "not_come",
     }
 
 
@@ -179,8 +180,7 @@ def conferencia_shown(store: Store, one: conferencias.Conferencia) -> Conferenci
         added=one.came["added"],
         waits=one.came["waits"],
         out=one.came["out"],
-        later=one.came["later"],
-        later_amount=fmt_cents(-one.later) if one.came["later"] else None,
+        not_come=one.not_come,
         waits_out=_came_to([cents for cents in waits if cents < 0]),
         waits_in=_came_to([cents for cents in waits if cents > 0]),
         asks=ConferenciaAsks(**_asks(now[0])) if now else None,
@@ -270,6 +270,7 @@ def routes(
                         fatura=one.conta < 0,
                         digits=one.digits,
                         parcela="/".join(map(str, one.parcela)) if one.parcela else None,
+                        follow=one.follow,
                         entry=shown[one.entry] if one.entry else None,
                         adds_up=one.adds_up,
                         saving=saving_shown(metas.saving(db, one.saving)) if one.saving else None,
@@ -296,7 +297,10 @@ def routes(
                 ],
                 questions=[
                     ConferenciaQuestion(
-                        **_asks(one), movimentos=[each.movimento for each in one.doubts]
+                        **_asks(one),
+                        movimentos=[
+                            each.movimento for each in one.doubts if each.why != "not_come"
+                        ],
                     )
                     for one in Asking(store).of(found.id)
                 ],
@@ -340,13 +344,15 @@ def routes(
     async def tap(request: Request) -> Response:
         sent = await read(request, AnswerTapped)
 
-        def exclude(entry: int, same_as: int, conferencia: int) -> None:
+        def exclude(entries: Collection[int], same_as: int | None, conferencia: int) -> None:
+            entry = min(entries)
             revision = store.revisions([entry])[entry]  # the question was looked at just now
             exclusion.exclude(
                 store,
                 entry,
                 request.state.device,
                 revision,
+                only=entries,
                 conferencia=conferencia,
                 same_as=same_as,
             )
@@ -406,7 +412,7 @@ def routes(
         if done.recorded:
             [entry] = store.entries(done.recorded)
             return f"Registrado: {entry['counterparty']}, {fmt_money(entry['amount'])}."
-        return "Certo, não vou registrar." if done.left else ""
+        return "Certo, não vou registrar." if done.left else done.said
 
     async def throw_away(request: Request) -> Response:
         """All of it. -> nothing: its item says who did."""

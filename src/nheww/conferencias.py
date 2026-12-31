@@ -17,7 +17,8 @@ The first is compared, asked about and shown, and the others only point to it (`
 that was made to that one then, or the pending lançamento that people are to complete (`pending_entries`).
 
 **The fatura of a cartão goes the same way** (faturas.py says what else it is). Wherever a number says whose an extrato is, one above zero is a conta, and one below zero is
-the cartão of that number (`cartao_of`). A line of it that is a parcela of a purchase nobody told is not asked about yet: it is in the sum, and `later`.
+the cartão of that number (`cartao_of`). A parcela that
+should be on it and is not is asked about too, though it is no movimento (`not_come`; inparcelas.py has the rest).
 """
 
 from __future__ import annotations
@@ -43,12 +44,12 @@ if TYPE_CHECKING:
 Step = Literal["collecting", "comparing", "asking", "finished"]
 # What a movimento came to. "right": people had told it so; "corrected": with another amount or day; "added": nobody had, or a
 # person completed it since; "waits"; "out": people took it out; "undone": nothing any more, as all of its conferência.
-# "later": a parcela of a purchase that nobody told (#83).
-Came = Literal["right", "corrected", "added", "waits", "out", "later", "undone"]
+Came = Literal["right", "corrected", "added", "waits", "out", "undone"]
 # Why a person has to say what one is. The first four the program tells by itself, from the bank's words (bankwords.Apart).
+# "ahead": it seems to pay what was left of a purchase; "not_come": it is no movimento, but a parcela that is not there.
 Why = Literal[
-    "fatura", "cash", "yield", "ours", "expected", "which", "twice", "what_for", "unclear"
-]
+    "fatura", "cash", "yield", "ours", "expected", "which", "twice", "what_for", "unclear", "ahead", "not_come"
+]  # fmt: skip
 
 SILENCE = timedelta(days=3)  # without an answer, and it ends by itself
 PATIENCE = timedelta(minutes=10)  # without another file, and it begins by itself
@@ -138,7 +139,7 @@ class Conferencia:
     count: int  # movimentos, each once, without those of an extrato that is held while the others go on
     came: Mapping[Came, int]  # how many of these came to what
     waits: tuple[int, ...]  # the cents of each that waits
-    later: int = 0  # what the parcelas that nobody told come to, in cents
+    not_come: int = 0  # parcelas that people are asked about, because they are not on their fatura
     ended_at: datetime | None = None
     undone_by: str | None = None
     undone_at: datetime | None = None  # None: it was not
@@ -182,9 +183,14 @@ class Waiting:
     digits: str | None  # of the card it was made with
     entry: int | None  # the lançamento it became
     by: int | None  # who said so
-    asked: bool = (
-        False  # people were asked about it: it is not only found while nheww still compares
-    )
+    # In which round people were first asked about it. None: it is only found while nheww still compares.
+    round: int | None = None
+    parcela: tuple[int, int] | None = None  # as in Seen
+    month: str | None = None  # of the fatura it is on
+
+    @property
+    def asked(self) -> bool:
+        return self.round is not None
 
     @property
     def counterparty(self) -> str | None:
@@ -217,6 +223,8 @@ class Seen:
     saving: int | None = None  # the money of a meta that it is, when it is no lançamento
     digits: str | None = None  # of the card it was made with
     parcela: tuple[int, int] | None = None  # 3 of 10
+    month: str | None = None  # of the fatura it is on
+    follow: int = 0  # the parcelas after it that were recorded with it
 
 
 # Whose an extrato `e` is.
@@ -258,7 +266,8 @@ def movimentos(db: Database, number: int, *, held: bool = False) -> list[Seen]:
     return [
         _seen(row)
         for row in db.rows(
-            f"SELECT m.*, {WHOSE}, e.held, c.movimento_id AS settled, t.id AS entry, h.done, h.fields,"
+            f"SELECT m.*, {WHOSE}, e.held, e.month, c.movimento_id AS settled, t.id AS entry, h.done, h.fields,"
+            " CASE WHEN h.done = 'registrado' AND h.purchase_id IS NOT NULL THEN json_array_length(h.touched) - 1 ELSE 0 END AS follow,"
             " p.id AS pending, p.status AS pending_status, p.not_these, f.undone_at, s.id AS saving, COALESCE(c.adds_up, 0) AS adds_up,"
             " c.adds_up AND EXISTS (SELECT 1 FROM entry_changes r WHERE r.transaction_id = t.id AND r.done = 'registrado'"
             " AND r.conferencia_id IS NOT NULL) AS nobody_told FROM movimentos m"
@@ -291,8 +300,6 @@ def _seen(row: Row) -> Seen:
         came = "right"
     elif row["settled"] is not None or row["pending_status"] == "discarded":
         came = "out"
-    elif row["parcela"] is not None and row["pending"] is None:
-        came = "later"
     else:
         came = "waits"
     return Seen(
@@ -314,6 +321,8 @@ def _seen(row: Row) -> Seen:
         saving=row["saving"],
         digits=row["digits"],
         parcela=(row["parcela"], row["parcelas"]) if row["parcela"] is not None else None,
+        month=row["month"],
+        follow=row["follow"] or 0 if came == "added" else 0,
     )
 
 
@@ -329,7 +338,11 @@ def of_sums(there: Iterable[Seen]) -> dict[int, Came]:
 
 def waiting(db: Database, number: int) -> Waiting:
     """The pending lançamento with this number, whatever became of it. Raises Gone when an extrato told no such one."""
-    found = _waiting(db, "p.id = ?1 AND p.asked_by IS NULL", number)
+    found = (
+        _not_come(db, "n.id = ?1", number - NOT_COME)
+        if number > NOT_COME
+        else _waiting(db, "p.id = ?1 AND p.asked_by IS NULL", number)
+    )
     if not found:
         raise Gone
     return found[0]
@@ -359,16 +372,56 @@ def asking(db: Database) -> tuple[int, int, datetime] | None:
 
 def all_waiting(db: Database, number: int) -> list[Waiting]:
     """What waits for people in a conferência."""
-    return _waiting(
+    there = _waiting(
         db, "e.conferencia_id = ?1 AND p.status = 'open' AND p.asked_by IS NULL", number
-    )
+    ) + _not_come(db, "e.conferencia_id = ?1 AND n.said IS NULL", number)
+    return sorted(there, key=lambda one: (one.round is None, one.round or 0))
 
 
 def answered(db: Database, number: int) -> list[Waiting]:
     """What people answered in a conferência."""
     return _waiting(
         db, "e.conferencia_id = ?1 AND p.status <> 'open' AND p.settled_by IS NOT NULL", number
-    )
+    ) + _not_come(db, "e.conferencia_id = ?1 AND n.said IS NOT NULL", number)
+
+
+# From here on the number of a doubt is one of `not_come`, and not of a pending lançamento.
+NOT_COME = 10**12
+
+
+def _not_come(db: Database, which: str, value: int) -> list[Waiting]:
+    """The parcelas that did not come. One that is excluded, or came on a fatura since, waits no more, and neither does what a better fatura of that month replaced."""
+    return [
+        Waiting(
+            id=NOT_COME + row["id"],
+            movimento=-row["transaction_id"],
+            conferencia=row["conferencia_id"],
+            conta=-row["cartao_id"],
+            day=row["occurred_on"],
+            cents=-row["amount_cents"],
+            text="",
+            called="",
+            why="not_come",
+            may_be=(row["transaction_id"],),
+            isnt=frozenset(),
+            draft={"counterparty": row["party"], "method": "credit_card", "ahead": row["ahead"]},
+            status="open" if row["said"] is None else "recorded",
+            digits=None,
+            entry=None,
+            by=row["said_by"],
+            round=row["round"],
+            parcela=(row["parcela"], row["parcelas"]),
+            month=row["month"],
+        )
+        for row in db.rows(
+            "SELECT n.*, t.occurred_on, t.amount_cents, t.parcela, q.parcelas, p.name AS party, e.conferencia_id, e.cartao_id, e.month FROM not_come n"
+            " JOIN extratos e ON e.id = n.extrato_id JOIN transactions t ON t.id = n.transaction_id"
+            " JOIN purchases q ON q.id = t.purchase_id JOIN counterparties p ON p.id = t.counterparty_id"
+            f" WHERE {which} AND (n.said IS NOT NULL OR (t.status = 'confirmed' AND NOT {faturas.OVER} AND NOT EXISTS (SELECT 1 FROM conciliacoes c"
+            " WHERE c.transaction_id = t.id))) ORDER BY n.round IS NULL, n.round, t.occurred_on, t.id",
+            value,
+        )
+    ]
 
 
 def _waiting(db: Database, which: str, value: int) -> list[Waiting]:
@@ -390,10 +443,12 @@ def _waiting(db: Database, which: str, value: int) -> list[Waiting]:
             digits=row["digits"],
             entry=row["transaction_id"],
             by=row["settled_by"],
-            asked=row["round"] is not None,
+            round=row["round"],
+            parcela=(row["parcela"], row["parcelas"]) if row["parcela"] is not None else None,
+            month=row["month"],
         )
         for row in db.rows(
-            f"SELECT p.*, m.occurred_on, m.cents, m.text, m.called, m.digits, {WHOSE}, e.conferencia_id FROM pending_entries p"
+            f"SELECT p.*, m.occurred_on, m.cents, m.text, m.called, m.digits, m.parcela, m.parcelas, {WHOSE}, e.month, e.conferencia_id FROM pending_entries p"
             " JOIN movimentos m ON m.id = p.movimento_id JOIN extratos e ON e.id = m.extrato_id"
             f" WHERE {which} ORDER BY p.round IS NULL, p.round, m.occurred_on, m.id",
             value,
@@ -457,7 +512,7 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
         count=len(there),
         came=came,
         waits=tuple(waits),
-        later=sum(each.cents for each in there if each.came == "later"),
+        not_come=len(_not_come(db, "e.conferencia_id = ?1 AND n.said IS NULL", row["id"])),
         ended_at=row["ended_at"],
         undone_by=row["undone_by"],
         undone_at=row["undone_at"],
@@ -1001,11 +1056,14 @@ class Conferencias:
             "movimento_id IN (SELECT m.id FROM movimentos m JOIN extratos e ON e.id = m.extrato_id"
             " WHERE e.conferencia_id = ?1)"
         )
-        self._db.run(
-            f"UPDATE pending_entries SET round = 1 + (SELECT COALESCE(max(round), 0) FROM pending_entries WHERE {of_it})"
-            f" WHERE status = 'open' AND round IS NULL AND {of_it}",
+        of_fatura = "extrato_id IN (SELECT id FROM extratos WHERE conferencia_id = ?1)"
+        next_one = self._db.value(
+            f"SELECT 1 + max(COALESCE((SELECT max(round) FROM pending_entries WHERE {of_it}), 0),"
+            f" COALESCE((SELECT max(round) FROM not_come WHERE {of_fatura}), 0))",
             number,
         )
+        for table, which in (("pending_entries", f"status = 'open' AND {of_it}"), ("not_come", of_fatura)):  # fmt: skip
+            self._db.run(f"UPDATE {table} SET round = ?2 WHERE round IS NULL AND {which}", number, next_one)  # fmt: skip
 
     def forget_waiting(self, number: int) -> None:
         """It is being undone: nobody is asked about its files any more, and each can be sent again."""

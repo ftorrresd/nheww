@@ -28,6 +28,7 @@ from .. import conferencias, exclusion, previstos, yields
 from ..cartoes import Cartoes
 from ..comparing import Entered, happened
 from ..confirming import Match, match, said_of, settle, too_late
+from ..inparcelas import InParcelas
 from ..money import FIRST_YEAR, LAST_YEAR, Period
 from ..parcelas import Plan, plan
 from ..previstos import month_of, months_after
@@ -161,7 +162,7 @@ def entry_shown(
 def routes(store: Store) -> list[Route]:
     reconciling = Reconciling(store)
 
-    cartoes = Cartoes(store)
+    cartoes, in_parcelas = Cartoes(store), InParcelas(store)
 
     def on_fatura(number: int) -> OnFatura | None:
         if (found := cartoes.of_entry(number)) is None:
@@ -225,6 +226,7 @@ def routes(store: Store) -> list[Route]:
                 for one in parcelas
             ],
             today=str(today),
+            unknown_parcelas=in_parcelas.unknown(number),
             divisible=store.divisible(number),
             kind_stays=store.kind_stays(number),
             together=store.excluded_together(number, whole=whole),
@@ -332,6 +334,8 @@ def routes(store: Store) -> list[Route]:
                 doubt = conferencias.waiting(store.db, sent.doubt)
             except conferencias.Gone as exc:
                 raise HTTPException(404, NO_DOUBT) from exc
+            if doubt.why == "not_come":  # it is a lançamento already
+                raise HTTPException(404, NO_DOUBT)
             if wrong := _not_the_banks(sent, doubt):
                 return answer(wrong, 422)
             if doubt.conta > 0:
@@ -372,6 +376,8 @@ def routes(store: Store) -> list[Route]:
             amount = Decimal(parcelas.total) / 100
         if doubt is not None:
             amount = Decimal(abs(doubt.cents)) / 100
+            if doubt.parcela:  # the bank's may be the day of the purchase
+                day = in_parcelas.day(doubt)
         async with store.recording:
             if doubt is not None:
                 try:
@@ -392,6 +398,8 @@ def routes(store: Store) -> list[Route]:
                 today = store.db.today()
                 shown = [previsto_shown(one, today) for one in found.perhaps]
                 return answer(Alike(error=EXPECTED, alike=[], previstos=shown), 409)
+            if doubt is not None and found.surely is None:  # a fixo tells the next ones
+                parcelas = in_parcelas.plan_of(doubt)
             alike = await store.find_duplicates(sent.kind, amount, day, None, parcelas)
             known_too = {one["id"] for one in alike}
             alike += store.entries([one for one in found.recorded if one not in known_too])
@@ -407,6 +415,7 @@ def routes(store: Store) -> list[Route]:
                     occurred_on=day,
                     hour=hour_of(sent.time),
                     plan=parcelas,
+                    apart=doubt is not None,
                     description=sent.description,
                     counterparty=sent.counterparty,
                     method=sent.method,

@@ -92,6 +92,12 @@ def parcela(text: str, days: Sequence[tuple[int, int]] = ()) -> tuple[int, int] 
     return (number, of) if 1 <= number <= of and of > 1 else None
 
 
+def paid_ahead(text: str) -> bool:
+    """Is it parcelas that were still to come, charged at once? A payment made before its day is another thing."""
+    said = _said(text)
+    return re.search(r"\b(antecip\w*|adiantamento)\b", said) is not None and not pays(text)
+
+
 def without_parcela(text: str) -> str:
     """The same words in every month."""
     if parcela(text) is None:

@@ -60,6 +60,8 @@ class Candidate:
     revision: int | None  # what was seen of it: another one, and it is to be looked at again
     # False: it is of another conta, was paid in a way that no conta shows, or is of a day that no extrato of the conta has
     fits: bool = True
+    told_as: str = ""  # of what a parcela may be: "installment 3 of 10"
+    asks: bool = False  # what the model says of it people are asked about
 
 
 @dataclass(frozen=True)
@@ -247,6 +249,8 @@ shop are two purchases.
 - An entry marked "elsewhere" cannot be chosen. If it seems to be this movement, told with the wrong payment \
 method or account: doubt, which.
 - An entry that is clearly something else says nothing: the movement is new.
+- An installment of a purchase ("installment 3 of 10"): its day is often the one of the purchase, months before, and its amount is that of \
+one installment. The entries under it are purchases that it may be of, each with the amount of one installment. It is one of them when the shop is the same.
 
 # new: nobody told it
 Only when you know who the other side is and what it was.
@@ -255,6 +259,7 @@ juros, IOF, cesta de serviços) is an expense whose counterparty is the bank of 
 - category: the one that this counterparty always has. For another one, the one that its name or its line of business clearly \
 points to: a pharmacy, a supermarket, a petrol station. A name that does not say what it sells is a doubt, what_for. \
 "Outros" is no way out: only the household files there.
+- An installment that is of no entry is a new purchase: say what was bought, as for any other. The program records the installments that follow.
 - money in, on a credit card bill: always a refund. For the shop, use the category of what was bought there.
 - money in, on a statement: refund when a shop or a company gives back a purchase (estorno, devolução); income when it is earned or somebody pays \
 the household, such as a salary.
@@ -300,8 +305,9 @@ def context(part: Part) -> str:
     for item in part.items:
         entered = item.entered
         way = "in" if item.came_in else "out"
+        which = "| installment {} of {} ".format(*entered.parcela) if entered.in_parcelas and entered.parcela else ""  # fmt: skip
         lines.append(
-            f"M{entered.id} | {entered.day} | {way} | {_reais(entered.cents)} | {quoted(item.text)}"
+            f"M{entered.id} | {entered.day} | {way} | {_reais(entered.cents)} {which}| {quoted(item.text)}"
         )
         for one in item.candidates:
             marks = "near" if near(entered.cents, one.told.cents) else "far"
@@ -312,9 +318,10 @@ def context(part: Part) -> str:
                 one.method,
                 one.person and quoted(one.person),
             ]
+            told_as = f" | {one.told_as}" if one.told_as else ""
             lines.append(
                 f"  E{one.told.id} | {one.told.day} | {_reais(one.told.cents)} ({marks}) |"
-                f" {quoted(one.counterparty)}, {quoted(one.description)} | {', '.join(filter(None, said))}"
+                f" {quoted(one.counterparty)}, {quoted(one.description)} | {', '.join(filter(None, said))}{told_as}"
             )
     return "\n".join(lines)
 

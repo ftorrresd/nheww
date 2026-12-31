@@ -11,12 +11,13 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from itertools import chain, combinations
 from typing import Protocol
 
 from . import cardwords, printed
 from .extrato import Extrato, Movimento
+from .parcelas import begun, day_of
 
 PAID_WITH = 4  # payments of which some may be of the fatura before
 
@@ -65,9 +66,13 @@ def _some(paid: Sequence[int]) -> Iterable[tuple[int, ...]]:
     return chain.from_iterable(combinations(few, n) for n in range(1, len(few)))
 
 
-def with_cards(movimentos: Iterable[Movimento], lines: dict[int, str]) -> tuple[Movimento, ...]:
-    """Each with its card and its parcela. The card stands in one of its own lines, or in the last heading above them."""
+def with_cards(
+    movimentos: Sequence[Movimento], lines: dict[int, str], closes: date | None = None
+) -> tuple[Movimento, ...]:
+    """Each with its card and its parcela. The card stands in one of its own lines, or in the last heading above them. `closes`: about when the fatura
+    does, if it says so."""
     found = []
+    years = {(day.day, day.month): day.year for text in lines.values() for day in printed.days(text) if day.year}  # fmt: skip
     named = {
         number: digits for number, text in lines.items() if (digits := cardwords.digits_in(text))
     }
@@ -85,10 +90,46 @@ def with_cards(movimentos: Iterable[Movimento], lines: dict[int, str]) -> tuple[
             replace(
                 one,
                 digits=own or (named[above[-1]] if above else None),
-                parcela=cardwords.parcela(one.text, printed_days or [(one.day.day, one.day.month)]),
+                parcela=cardwords.parcela(one.text, printed_days or [(one.day.day, one.day.month)])
+                or _old(one, closes),
             )
         )
-    return tuple(found)
+    if not lines:  # an OFX has whole days
+        return tuple(found)
+    closes = closes or max((one.day for one in found if one.parcela is None), default=None)
+    return tuple(
+        one
+        if one.parcela is None or closes is None or (one.day.day, one.day.month) in years
+        else replace(one, day=_bought(one.day, one.parcela[0], closes))
+        for one in found
+    )
+
+
+def _old(one: Movimento, closes: date | None) -> tuple[int, int] | None:
+    """The "04/06" of a purchase of the 4th of June may be its day or its fourth parcela. On a fatura that closes months later it is the parcela."""
+    found = cardwords.parcela(one.text)
+    if found is None or closes is None or closes - one.day < timedelta(days=45):
+        return None
+    month, day = begun(one.day, 1)
+    return found if abs(day_of(month, day, found[0]) - closes) < timedelta(days=45) else None
+
+
+def _bought(day: date, number: int, closes: date) -> date:
+    """The day of a parcela that is printed without its year. Most banks print the one of the purchase, so many months before; some that of the parcela itself."""
+    if number == 1:
+        return day
+    cycle = timedelta(days=35)
+
+    def far(on: date) -> timedelta:
+        """Outside the days before the closing."""
+        return max(on - closes - timedelta(days=5), closes - cycle - on, timedelta(0))
+
+    year = int(begun(closes, number)[0][:4])
+    ways = [(far(day), 1, day)]
+    for one in (year - 1, year, year + 1):
+        month = f"{one}-{day.month:02d}"
+        ways.append((far(day_of(month, day.day, number)), 0, day_of(month, day.day, 1)))
+    return min(ways)[2]
 
 
 def every_card(lines: Iterable[str]) -> list[str]:
@@ -108,13 +149,15 @@ def of_ofx(one: Extrato) -> Extrato:
     movimentos = one.movimentos
     if turned(movimentos):
         movimentos = tuple(replace(each, cents=-each.cents) for each in movimentos)
-    movimentos = with_cards(movimentos, {})
+    movimentos = with_cards(movimentos, {}, one.last)
     said = [one.closing, -one.closing] if one.closing is not None else []
     before = [one.opening] if one.opening is not None else []
     opening, closing = balances(before, said, movimentos)
     if closing is None or closing - (opening or 0) != sum(each.cents for each in movimentos):
         opening, closing = None, next(iter(said), None)
     first, last = period(movimentos)
+    if all(each.parcela is not None for each in movimentos if each.cents < 0):
+        last = max(last, one.last)  # their days are of months before
     return replace(
         one, movimentos=movimentos, opening=opening, closing=closing, first=first, last=last
     )

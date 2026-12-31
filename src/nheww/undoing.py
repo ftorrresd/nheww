@@ -109,9 +109,10 @@ def _comes_to(plan: _Plan, until: date | None) -> Undoing:
         return tuple(by_purchase.values())
 
     stays = once(set(plan.kept))
-    return Undoing(
-        once(plan.back), once(plan.added), tuple((n, plan.kept[n]) for n in stays), until
-    )
+    # Of a purchase of which some parcelas go and others stay, or are again one lançamento, it is told that it stays.
+    others = {plan.of[number] for number in plan.kept.keys() | plan.back}
+    gone = {number for number in plan.added if plan.of[number] not in others}
+    return Undoing(once(plan.back), once(gone), tuple((n, plan.kept[n]) for n in stays), until)
 
 
 def stayed(db: Database, number: int) -> list[tuple[int, Why]]:
@@ -166,7 +167,7 @@ def undo(store: Store, number: int, device: Device) -> None:
         db.run("UPDATE entry_changes SET touched = NULL WHERE conferencia_id = ?1", number)
         for touched in writes.values():
             for one in touched:  # a contraparte that came with it
-                if (party := (one["after"] or {}).get("counterparty_id")) is not None:
+                if (party := (one.get("after") or {}).get("counterparty_id")) is not None:
                     exclusion.forget_party(store, party)
         Conferencias(store).undone(number, person)
 
@@ -308,10 +309,16 @@ def _plan(db: Database, number: int) -> _Plan:
     for change in reversed(changes):
         its = entries[change["id"]]
         after = [conferencia for one in its for conferencia, seen in others[one] if seen >= change["id"]]  # fmt: skip
+        after += _with_its_purchase(db, number, change)
         if after:
             plan.passed[change["id"]] = min(after)
+            before = _before(db, number, change)  # parcelas that no other conferência would have
             for one in its:
-                if row[one]["status"] == "confirmed":
+                if row[one]["status"] != "confirmed":
+                    continue
+                if one in before and one not in changed:
+                    plan.added.add(one)
+                else:
                     plan.kept.setdefault(one, "elsewhere")
         elif its and not changed.intersection(its):
             plan.undone.append(change)
@@ -323,6 +330,40 @@ def _plan(db: Database, number: int) -> _Plan:
             plan.back |= {one for one, was in wrote.items() if one in first and (row[one]["status"] == "confirmed" or "status" in was)}  # fmt: skip
     plan.back -= plan.added | plan.excluded | plan.kept.keys()
     return plan
+
+
+def _new_parcelas(db: Database, change: Row) -> dict[int, int]:
+    """The parcelas that a change added to the ledger with one purchase: their numbers, by lançamento."""
+    if change["done"] != "registrado":
+        return {}
+    new = [each["id"] for each in change["touched"] if each["table"] == "transactions" and each["before"] is None]  # fmt: skip
+    rows = db.rows("SELECT id, parcela FROM transactions WHERE parcela IS NOT NULL AND id IN (SELECT value FROM json_each(?1))", new)  # fmt: skip
+    return {row["id"]: row["parcela"] for row in rows}
+
+
+def _elsewhere(db: Database, number: int, change: Row) -> list[Row]:
+    """The parcelas of that purchase that another conferência has on a fatura."""
+    return db.rows(
+        "SELECT t.parcela, e.conferencia_id FROM transactions t JOIN conciliacoes c ON c.transaction_id = t.id"
+        " JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id"
+        " WHERE e.conferencia_id <> ?1 AND m.cents < 0 AND t.purchase_id IN (SELECT purchase_id FROM transactions WHERE id IN (SELECT value FROM json_each(?2)))"
+        " AND NOT EXISTS (SELECT 1 FROM movimentos sm JOIN extratos s ON s.id = sm.extrato_id WHERE sm.id = c.by_twin AND s.conferencia_id = ?1 AND e.conferencia_id < ?1)",
+        number,
+        list(_new_parcelas(db, change)),
+    )
+
+
+def _with_its_purchase(db: Database, number: int, change: Row) -> list[int]:
+    """The conferências that would have recorded some of the parcelas that this change added: a fatura brings those that follow it."""
+    if not (new := _new_parcelas(db, change)):
+        return []
+    return [row["conferencia_id"] for row in _elsewhere(db, number, change) if row["parcela"] <= max(new.values())]  # fmt: skip
+
+
+def _before(db: Database, number: int, change: Row) -> set[int]:
+    """Of the parcelas that this change added, those before all that other conferências have."""
+    first = min((row["parcela"] for row in _elsewhere(db, number, change)), default=None)
+    return {one for one, which in _new_parcelas(db, change).items() if first is not None and which < first}  # fmt: skip
 
 
 def _changed_since(db: Database, entry: Row, change: int) -> bool:
@@ -405,5 +446,6 @@ def _forget(store: Store, number: int) -> None:
     )
     for table in ("conciliacoes", "pending_entries"):
         store.db.run(f"DELETE FROM {table} WHERE movimento_id IN {of_it}", number)
+    store.db.run("DELETE FROM not_come WHERE extrato_id IN (SELECT id FROM extratos WHERE conferencia_id = ?1)", number)  # fmt: skip
     # Of a file that is still being read. Whoever reads it looks whether it is there before writing anything.
     Conferencias(store).forget_waiting(number)
