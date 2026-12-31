@@ -69,7 +69,7 @@ that must always hold are code, and the model is only told that they exist:
 | A question and what it asks about never happen in one run | `tools.py` (`_refuse_after_asking`): after a question, nothing is created or changed before the answer |
 | Only a person removes a conta or a cartão, or chooses the principal conta | `contas.py` and `cartoes.py` (`remove`), which only `web/` calls, for a logged-in device. The model's `offer_removal` puts a button in the conversa, and none for a conta that pays a cartão |
 | nheww never asks for the agência, the number of a conta or the digits of a cartão, and keeps no agência or number from the conversa | `tools.py`: a question with one of them is refused (`ASKS_NUMBERS`), and so is a reply or a question about a lançamento that asks for one (`asks_numbers`). `save_account` has no field for the first two and refuses a name with such a number in it, `remember` refuses a text with one, and `audit_log` gets none of what any tool is called with (`_OF_A_CONTA`) |
-| The agência and the whole number of a conta never reach the model | `prompts.py` (`_conta_line`) writes the name, the bank, the owners and the last four digits. The text of an extrato is masked before the model sees it or a line of it is kept (`recognising.hidden`), whatever kind of file it came in. The model's queries see only `ledger`, and `audit_log` gets no number. What a person writes in a message is shown to the model as they wrote it, a number too, and is not kept as that of the conta. `tests/test_contas.py` looks at everything that is sent. **But for a picture:** a photo, a screenshot or a scanned page has no text to mask, so the model that reads it sees what is on it, and what it reads is masked after that |
+| The agência and the whole number of a conta never reach the model | `prompts.py` (`_conta_line`) writes the name, the bank, the owners and the last four digits. The text of an extrato is masked before the model sees it or a line of it is kept (`recognising.hidden`), whatever kind of file it came in. The model's queries see only `ledger` and `filed`, and `audit_log` gets no number. What a person writes in a message is shown to the model as they wrote it, a number too, and is not kept as that of the conta. `tests/test_contas.py` looks at everything that is sent. **But for a picture:** a photo, a screenshot or a scanned page has no text to mask, so the model that reads it sees what is on it, and what it reads is masked after that |
 | A relatório changes nothing, whatever its text asks for | `tools.py` (`_READING_TOOLS`): its run has the four tools that only read, and a call of any other is refused as one that does not exist |
 | A relatório comes once for each of its times, on that day or not at all | `relatorios.py`, `engine.py` (`tell`): that it came is written in the transaction that puts it in the conversa, which looks first whether somebody paused, changed or removed it |
 | What days a relatório is about, unless its text names others | `relatorios.period`. The model is told the first and the last |
@@ -269,7 +269,7 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
 | `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows. A `text` may have the button that merges two categories, or that removes something, for as long as that can be done |
 | `entry` | A lançamento, with what was done to it ("registrado", "atualizado", "restaurado") and by whom; or with the button that excludes it ("a excluir", and "excluído" once somebody did) |
 | `question` | A question of nheww's, with its options and, later, its answer. The first one about an entry that cannot be recorded yet is the line of that pending entry, and later of the lançamento |
-| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long document, a note remembered, or a categoria, a cota, a meta or a fixo created or changed, with the button that opens its form. The line of what was put into a meta or taken out is one too (`savings.message_id`) |
+| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long document, a note remembered, or a categoria, a cota, a meta, a fixo, a conta, a cartão or a relatório created or changed, with the button that opens its form. The line of what was put into a meta or taken out is one too (`savings.message_id`) |
 | `button` | A tapped option, kept for the thread's transcript. The question shows the answer, so it is not an item of its own |
 
 - **An item belongs to the conversa and to a person**: who wrote it, whom it answers, or who did
@@ -1511,7 +1511,7 @@ nheww's question and the answers to tap, until somebody answers or gives it up.
 **It is not in the ledger.** It is a row of `pending_entries`: what is known of it (`draft`), who told
 it and when. Every total, list and search reads `transactions` or the view `ledger`, so none of them can
 count it, and none has to remember to leave it out. The model's own queries run on a copy that has
-only `ledger`.
+only `ledger` and `filed`, the categories of its entries.
 
 **It has one place.** Its line is the item of the first question. If nheww has to ask something
 else about it, the same line asks that. When it is recorded, the item refers to the lançamento and is shown
@@ -2759,11 +2759,11 @@ an amount in another currency is not shown in reais.
 
 **And one about orders in files.** A receipt sent without a word, with an order written in it, was still obeyed now and
 then after the text was made stronger. So in a run whose message is only a file, the tools refuse whatever is
-done because a person asked: changing what an entry already has, restoring, the buttons, remembering, and creating or changing a categoria, a cota, a meta or a fixo. The file
+done because a person asked: changing what an entry already has, restoring, the buttons, remembering, and creating or changing a categoria, a cota, a meta, a fixo, a conta, a cartão or a relatório. The file
 can be recorded, and can complete an entry (its receipt, a payment method that was missing).
 
 **And with words beside the file,** or as the answer to a question, the tools cannot tell whose wish it is. So a message
-that brings a picture or a document never makes nheww remember something, create or change a categoria, a cota or a meta, change a fixo, or say that a previsto did not
+that brings a picture or a document never makes nheww remember something, create or change a categoria, a cota, a meta, a conta, a cartão or a relatório, change a fixo, or say that a previsto did not
 happen: those last, and count for every later lançamento. A new fixo only gets the button. It changes only the
 entries it is about: those it recorded itself, those of its thread, those of the message it quotes, and those whose number the person
 wrote ("#31", "lançamento 31"). Of another entry it can still complete what was missing. For the rest nheww asks for a
@@ -2863,7 +2863,7 @@ row of a table, with the same drawing and amount.
 an icon that a word of its name asks for, or a neutral one, and always the same tint (`drawingOf`).
 
 **What is around it** (`shell.tsx`). From 941 px on there is a rail at the left: Conversa, Painel and Lançamentos; the cotas, metas,
-fixos, categorias and contas with their cartões, each with a page of its own; the switch between light and dark; and the account. Below that, Conversa, Painel, Lançamentos
+fixos, categorias, contas with their cartões and relatórios, each with a page of its own; the switch between light and dark; and the account. Below that, Conversa, Painel, Lançamentos
 and "Mais" are tabs at the foot, clear of the phone's own bar, and "Mais" opens the rest. They leave when a keyboard opens
 (`data-keyboard` in `screen.ts`). The place one is at has the accent, a heavier name and `aria-current`. The header has the search and the button to add.
 One place is shown at a time, and the conversa stays under the others as it was. What was spent in the month, or used of
@@ -2917,7 +2917,7 @@ a border, and a dashed one when it is only expected.
 | `categories` | The household's list: name, accent-free slug (unique), what belongs in it. |
 | `former_categories` | What a category was called before a rename, a merge or a removal, and which one that is now. |
 | `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
-| `opens` | The lines in the conversa that open the form of something, a categoria, a cota, a meta or a fixo, and those whose button removes it. That row is there for as long as its button. |
+| `opens` | The lines in the conversa that open the form of something, a categoria, a cota, a meta, a fixo, a conta, a cartão or a relatório, and those whose button removes it. That row is there for as long as its button. |
 | `changes_made` | What a message has changed while nheww works on it and people were not told yet, with the line that says it. Empty but for those moments. |
 | `downloads` | The links in the conversa that download lançamentos: the period, the filters and the format of each. No lançamento and no file. |
 | `fixos`, `fixo_terms`, `fixo_categories` | What is paid or received every month: its first and last month, and what it is (name, counterparty, day, amount, and its categorias in their order) from each month on that it changed. |

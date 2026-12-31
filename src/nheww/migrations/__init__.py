@@ -1,7 +1,7 @@
 """The database's schema, as the numbered migrations in this folder. The first, `0001_schema.sql`, is
 all of it as it was released, and each of the others changes it.
 
-To change the schema, add the next file: `0003_what_it_does.sql`, plain SQL statements, each
+To change the schema, add the file of the next number: `NNNN_what_it_does.sql`, plain SQL statements, each
 ending its line. That is all: the next start of nheww copies the database, runs what is missing
 and records the new version (Database.initialize). What to know when writing one:
 
