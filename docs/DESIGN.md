@@ -805,6 +805,8 @@ confirmed, with words to look for and five filters that combine: period, categor
   first, and the others under "Próximos meses", the nearest first. The total says how much of it is to come.
 - **Pending entries** are in no total. When one of them could be what is looked for (`Money.may_be`), the list says
   that it is missing, with a link to its line.
+- **Of two categorias, what has both** (#95). Each is in the address once more, `categoria=3&categoria=7`, and in the request
+  as a list. The page offers a second one after a first ("E também"); an address may have more, and each is shown.
 - **What is looked for is in the address**, `#/painel/tudo/lancamentos?texto=…&categoria=3`, so "back", a reload
   and a link find it again. A browser never sends what is after the "#"; the program is asked with a POST, whose
   body no log has. Changing a filter replaces the address, so "back" leaves the list.
@@ -2546,13 +2548,25 @@ as `needs_person`, with a note, and the rest go on. The report quotes those line
 answers asks about them once, together. "Outros" is not used to get past the question, there or
 anywhere: it is for what the household puts in it.
 
-**Merging** (`categories.merge`) is the one place where the entries of a category go to another.
-Removing one that is in use is a merge too, so the cotas have one place to follow (see "Cotas"). In one
+**Merging** (`categories.merge`) gives all that has one category the other in its place. In one
 transaction it moves the entries, excluded and pending ones included (one that had both has the one that stays once), the options of open questions,
-the names in the history, and the names that lead there. A stop in the middle leaves everything as
+the names in the history, the fixos and the buttons that wait to create one, what a conferência that is undone puts back, and the names that lead there. A stop in the middle leaves everything as
 it was. Habits need nothing: they are counted from the ledger. There is no undo, since afterwards
 nothing says which entries came from where. So the person is told how many move, the request carries
 that number, and with another one nothing is done (409) and the app shows the new one.
+
+**Removing** (`categories.remove`, #95) takes it away from all that has it. What has another keeps that, and what came in or only
+changed place may be left with none. Only a gasto or an estorno that would have none, and a fixo or a pending entry like that,
+gets the one that the person chooses, and nobody is asked when there is none of those. `removing.of_each` counts both
+sorts, each with its entries, excluded and pending ones, and fixos. It only reads, so the model's side may ask it too.
+The person reads both, the request (`POST /api/categories/{id}/remove`) carries all of these numbers, and with others nothing is done (409).
+- *The cotas* follow as in a merge when there is a destination; without one it leaves its cota, which ends if it had no other.
+- *The old name* leads to the destination, and without one nowhere. An option of an open question goes on saying it then, and nheww asks again.
+- *A button* that would create a fixo with only that category gets the destination; without one it goes, and its line says why.
+- *The history* says the new name only of the entries that went there. That of the others goes on saying what they had.
+- *Undoing a conferência* gives back what is left of the categories an entry had. A gasto that a conferência made a transferência interna
+  has none now, and would be a gasto again: so it is counted among those that need another.
+- *An app of before* removes only what nothing has (`DELETE`), and merges the rest into one, as it always did.
 
 **Old names** go on leading somewhere (`former_categories`): a memory note, or a person, may still say
 the name from before a rename or a merge. A person who gives that name to another category in the
@@ -2835,7 +2849,7 @@ a border, and a dashed one when it is only expected.
 | `push_subscriptions` | For each device with notifications on: the address they go to and the keys to encrypt them with. It goes with the device. |
 | `push_key` | The one key pair push services know nheww by, made at the first start. |
 | `categories` | The household's list: name, accent-free slug (unique), what belongs in it. |
-| `former_categories` | What a category was called before a rename or a merge, and which one that is now. |
+| `former_categories` | What a category was called before a rename, a merge or a removal, and which one that is now. |
 | `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
 | `fixos`, `fixo_terms`, `fixo_categories` | What is paid or received every month: its first and last month, and what it is (name, counterparty, day, amount, and its categorias in their order) from each month on that it changed. |
 | `previstos` | What became of a fixo in one month: its lançamento, or that there was none, its line in the conversa, and whether it was shown and notified. No row: nothing happened yet. |
@@ -3587,6 +3601,9 @@ invented lançamentos of one categoria each and no container, medians of 7:
 | What is behind a cota of three categorias, in a month | 1.2 ms | 1.6 ms |
 | The list of categorias; what each counterparty was | 21 ms; 35 ms | 28 ms; 60 ms |
 
+What each categoria would leave behind (`removing.of_each`, #95), which the page with the list asks too, takes 75 ms more with 37,000
+lançamentos of which a third has two.
+
 The upgrade itself took 0.2 s, the copy included. The file grew from 12.3 to 13.0 MB.
 
 A file of 37,000 lançamentos, measured on 31 December 2026 in the program alone, takes 0.9 s as XLSX and 0.8 s as CSV or JSON, and 1.1 and 0.9 s with one core for
@@ -3790,7 +3807,8 @@ Verified here, with the automated tests and manual runs:
   keyboard, a dispute, four long names at 320 px, messages kept by the app of before, light and dark.
 - **Categories:** over HTTP with two people: the starting list, adding, renaming, two spellings of one
   name, merging with the number the person was told and with another, a stop at every statement of a
-  merge, removing; a name that nobody chose refused, in a long document too, and the same one taken once a
+  merge and of a removal; removing: what only loses it, what needs another, numbers that changed, parcelas, fixos, buttons, what waits,
+  the history, the cotas, a conferência undone after it; a name that nobody chose refused, in a long document too, and the same one taken once a
   person tapped or wrote it. In Chromium: the list and its form, the button in the conversa, a number
   that changes while the person reads, no connection, the keyboard, light and dark. **Not verified:**
   how often the real model asks; the examples about categories are there to show it.
@@ -4102,7 +4120,7 @@ Not verified:
   made before have the message until they go.
 - A lançamento is counted as coming from a message if it was recorded while nheww worked on it. Two
   messages of one subject worked on together would both say so when they are deleted.
-- A merge of two categories cannot be undone. Only the daily copy still has them apart.
+- A merge or a removal of a category cannot be undone. Only the daily copy still has it as it was.
 - A payment that the first step takes for talk is missed, and nothing shows it. Saying it again
   with "@nheww" always works.
 - An upgrade goes one way: there are no migrations back to an earlier version, only the copy

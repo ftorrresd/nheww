@@ -170,6 +170,20 @@ async def test_it_has_what_the_list_finds_with_the_same_filters_and_comes_to_the
         assert sum(row["efeito_no_saldo_em_centavos"] for row in rows) == came, wanted
 
 
+async def test_with_two_categorias_it_has_what_is_in_both(casa, ana):
+    await a_month(casa)
+    trip, meals = (await casa.store.resolve_category("Viagem"))[0], casa.store.find_category("Restaurantes")["id"]
+    dinner, bus = await entry(casa, "100", category="Restaurantes"), await entry(casa, "30", category="Viagem")
+    await casa.store.update_transaction(dinner, {"category_ids": [meals, trip]})
+    both = {"categories": [str(trip), str(meals)]}
+    [row] = await as_json(ana, **both)
+    assert (row["numero"], row["categorias"], row["efeito_no_saldo"]) == (dinner, ["Restaurantes", "Viagem"], "-100.00")
+    assert totals(await found(ana, **both)) == {"spent": "100,00"}
+    assert [one["numero"] for one in await as_json(ana, categories=[str(trip)])] == [dinner, bus]
+    gone = await asked(ana, categories=[str(trip), "999"])
+    assert (gone.status_code, gone.json()["error"]) == (404, "Uma destas categorias não existe mais. Escolha outra.")
+
+
 async def test_however_many_are_on_the_screen_all_are_in_the_file(casa, ana):
     for n in range(5):
         await entry(casa, str(10 + n))

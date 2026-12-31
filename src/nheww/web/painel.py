@@ -172,7 +172,7 @@ def routes(store: Store) -> list[Route]:
         sent = await read(request, Search)
         wanted = _wanted(sent)
         when = wanted.when
-        with _of_what_is_there():
+        with _of_what_is_there(wanted):
             found = money.search(wanted, sent.size)
         return answer(
             Behind(
@@ -205,7 +205,7 @@ def routes(store: Store) -> list[Route]:
         wanted = _wanted(sent)
         packed = sent.format != "xlsx" and takes(request.headers, "gzip")
         try:
-            with _of_what_is_there():
+            with _of_what_is_there(wanted):
                 file = await downloading.made(store, wanted, sent.format, packed=packed)
         except Stopped as exc:
             log.warning("a file to download was not made: %s", exc)
@@ -228,16 +228,17 @@ def routes(store: Store) -> list[Route]:
 def _wanted(sent: Search) -> Wanted:
     """What is looked for in the full list, and what a file of it has."""
     when = "coming" if sent.period == "coming" else _parsed(sent.period or None)
-    its = () if sent.category is None else (sent.category,)
+    its = sent.categories or ([] if sent.category is None else [sent.category])
     return Wanted(when, sent.words, sent.kind, its, sent.person, sent.method)
 
 
 @contextmanager
-def _of_what_is_there() -> Iterator[None]:
+def _of_what_is_there(wanted: Wanted) -> Iterator[None]:
     try:
         yield
     except NoSuchFigure as exc:
-        what = "Esta categoria" if str(exc).startswith("category") else "Esta pessoa"
+        one = "Esta categoria" if len(wanted.categories) == 1 else "Uma destas categorias"
+        what = one if str(exc).startswith("category") else "Esta pessoa"
         raise HTTPException(404, f"{what} não existe mais. Escolha outra.") from exc
 
 

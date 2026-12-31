@@ -12,6 +12,7 @@ from tests.helpers import excluded
 from tests.test_browser import (  # noqa: F401
     COMPUTER,
     PHONE,
+    SHOTS,
     accessible,
     bruno,
     casa,
@@ -127,6 +128,33 @@ async def test_one_in_use_is_removed_by_saying_where_its_lancamentos_go(used, ne
     await expect(row(page, "Restaurantes")).to_contain_text("3 lançamentos")
 
 
+async def test_what_has_another_only_loses_it_and_that_is_said(used, new_page):
+    dinner = await entry(used, "90", category="Delivery")
+    await used.store.update_transaction(dinner, {"categories": ["Delivery", "Restaurantes"]})
+    trip = await entry(used, "15", category="Viagem")
+    await used.store.update_transaction(trip, {"categories": ["Viagem", "Restaurantes"]})
+    page = await new_page(**PHONE)
+    await listed(page)
+    await row(page, "Delivery").click()
+    await button(page, "Remover").click()
+    dialog = page.get_by_role("dialog", name="Remover Delivery")
+    await expect(dialog).to_contain_text("3 lançamentos ficariam sem categoria. Mais 1 lançamento só deixa de ter Delivery.")
+    await dialog.get_by_label("Para onde vão os lançamentos").select_option("Mercado")
+    await expect(dialog).to_contain_text("3 lançamentos vão para Mercado (1 está pendente ou excluído). Delivery sai da lista. Não dá para desfazer.")
+    await button(page, "Remover").click()
+    done = page.locator(".painel [role=status]")
+    await expect(done).to_have_text("Delivery saiu da lista. O que ficaria sem categoria foi para Mercado.")
+    # Nobody is asked where to when nothing needs one.
+    await row(page, "Viagem").click()
+    await button(page, "Remover").click()
+    dialog = page.get_by_role("dialog", name="Remover Viagem")
+    await expect(dialog).to_contain_text("1 lançamento deixa de ter essa categoria. O resto dele não muda. Viagem sai da lista. Não dá para desfazer.")
+    await expect(dialog.get_by_role("combobox")).to_have_count(0)
+    await button(page, "Remover").click()
+    await expect(done).to_have_text("Viagem saiu da lista.")
+    assert [one["categories"] for one in used.store.entries([trip, dinner])] == [["Restaurantes"], ["Restaurantes"]]
+
+
 async def test_one_without_lancamentos_only_asks_once(used, new_page):
     page = await new_page(**PHONE)
     await listed(page)
@@ -181,6 +209,8 @@ async def test_without_a_connection_what_was_typed_stays(used, new_page):
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_list_is_accessible(used, new_page, screen, scheme):
     used.store.add_category("Uma categoria de nome comprido que não cabe em uma linha só", "Uma descrição que também ocupa mais de uma linha")
+    dinner = await entry(used, "90", category="Delivery")
+    await used.store.update_transaction(dinner, {"categories": ["Delivery", "Restaurantes"]})
     ids = {one["name"]: one["id"] for one in await used.store.list_categories()}
     await used.store.offer_merge(ids["Mercado"], ids["Casa"], user_id=1)
     page = await new_page(**screen, color_scheme=scheme)
@@ -196,3 +226,9 @@ async def test_the_list_is_accessible(used, new_page, screen, scheme):
     await button(page, "Juntar com outra").click()
     await page.get_by_label("Para onde vão os lançamentos").select_option("Uma categoria de nome comprido que não cabe em uma linha só")
     await accessible(page, "Juntar Delivery", screen, scheme)
+    await button(page, "Voltar").click()
+    await button(page, "Remover").click()
+    await page.get_by_label("Para onde vão os lançamentos").select_option("Uma categoria de nome comprido que não cabe em uma linha só")
+    if SHOTS:
+        await page.screenshot(path=f"{SHOTS}/removing-{'phone' if screen is PHONE else 'computer'}-{scheme}.png")
+    await accessible(page, "Remover Delivery", screen, scheme)

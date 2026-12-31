@@ -23,6 +23,9 @@ START = [
 ]  # fmt: skip
 
 
+NONE = {"entries": 0, "others": 0, "fixos": 0}
+
+
 async def listed(phone) -> list[dict]:
     answer = await phone.get("/api/categories")
     assert answer.status_code == 200, answer.text
@@ -113,7 +116,7 @@ async def test_a_new_name_shows_everywhere(casa, ana, bruno):
     before = casa.db.ledger
     answer = await bruno.patch(f"/api/categories/{await number(bruno, 'Restaurantes')}", json={"name": "Comer fora", "description": "Bar e restaurante"})
     assert answer.status_code == 200
-    assert (await listed(ana))[0] | {"id": 0} == {"id": 0, "name": "Comer fora", "description": "Bar e restaurante", "entries": 1, "others": 0, "fixos": 0, "cota": None}
+    assert (await listed(ana))[0] | {"id": 0} == {"id": 0, "name": "Comer fora", "description": "Bar e restaurante", "entries": 1, "others": 0, "fixos": 0, "cota": None, "leaving": {"lose": NONE, "need": NONE | {"entries": 1}}}
     assert await lines(ana) == [(lunch, "Comer fora")]
     [_, corrected] = (await ana.get(f"/api/entries/{lunch}")).json()["history"]
     assert corrected["changes"] == [{"what": "Categoria", "before": "Mercado", "after": "Comer fora"}]

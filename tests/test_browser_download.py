@@ -26,6 +26,7 @@ from tests.test_browser import (  # noqa: F401
     playwright,
 )
 from tests.test_browser_list import search, to_the_list
+from tests.test_painel import entry
 from tests.test_painel_page import amounts, december, heading  # noqa: F401 - a fixture too
 
 pytestmark = pytest.mark.browser
@@ -127,6 +128,19 @@ async def test_an_address_opens_it_with_its_filters_after_the_login_and_once(dec
     await page.reload()
     await expect(amounts(page)).to_have_count(2)
     await expect(sheet(page)).to_have_count(0)
+
+
+async def test_an_address_with_two_categorias_gives_what_is_in_both(december, new_page):
+    trip, meals = (await december.store.resolve_category("Viagem"))[0], december.store.find_category("Restaurantes")["id"]
+    await december.store.update_transaction(await entry(december, "100", shop="Café Aurora"), {"category_ids": [meals, trip]})
+    page = await new_page(**PHONE)
+    await enter(page)
+    await page.goto(page.url.split("#")[0] + f"#/painel/tudo/lancamentos?categoria={meals}&categoria={trip}&baixar=csv")
+    await expect(sheet(page).locator("p").first).to_have_text("1 lançamento · Todo o período, com os filtros da lista.")
+    async with page.expect_download() as download:
+        await button(page, "Baixar").click()
+    [row] = csv.DictReader(io.StringIO(Path(await (await download.value).path()).read_text("utf-8-sig")), delimiter=";")
+    assert (row["Contraparte"], row["Categorias"]) == ("Café Aurora", "Restaurantes, Viagem")
 
 
 async def test_without_a_connection_it_says_so_and_can_be_tried_again(december, new_page):

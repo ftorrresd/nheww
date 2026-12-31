@@ -87,6 +87,7 @@ import type {
   PushKey,
   Reach,
   React,
+  Removing,
   SavingCorrection,
   SavingDetail,
   SavingOutdated,
@@ -332,8 +333,8 @@ export const changeCategory = (id: number, sent: CategoryGiven) =>
   read<Categories>(ask("PATCH", `/api/categories/${id}`, sent, soon()));
 export const mergeCategory = (id: number, sent: Merging) =>
   read<Categories>(ask("POST", `/api/categories/${id}/merge`, sent, soon()));
-export const removeCategory = (id: number) =>
-  read<Categories>(ask("DELETE", `/api/categories/${id}`, undefined, soon()));
+export const removeCategory = (id: number, sent: Removing) =>
+  read<Categories>(ask("POST", `/api/categories/${id}/remove`, sent, soon()));
 
 /** The cotas as they are from this month on. Whatever is done to one is answered with all of them. */
 export const cotas = () => read<Cotas>(ask("GET", "/api/cotas", undefined, soon()));

@@ -2,21 +2,24 @@
 takes one off; every answer is the list as it is then.
 
 Merging and removing have no undo (categories.py). Whoever confirmed one was told how many
-lançamentos it is about, and sends that number: with another one nothing is done (409), and the app
+lançamentos it is about, and sends those numbers: with others nothing is done (409), and the app
 asks again with the list as it is now.
+
+An app of before #95 removes one that nothing has with DELETE, and merges any other.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import categories
+from .. import categories, removing
 from ..cotas import Cotas
 from ..store import CategoryTaken, Store, StoreError
 from ..text import normalize
@@ -26,8 +29,11 @@ from .wire import (
     Category,
     CategoryGiven,
     CotaOf,
+    Held,
     JointOf,
+    Leaving,
     Merging,
+    Removing,
     Unfit,
     answer,
     read,
@@ -41,7 +47,7 @@ def routes(store: Store) -> list[Route]:
     cotas = Cotas(store)
 
     def listed() -> Response:
-        terms = cotas.terms()
+        terms, going = cotas.terms(), removing.of_each(store.db)
         of = {
             category: CotaOf(
                 id=one.id,
@@ -69,6 +75,7 @@ def routes(store: Store) -> list[Route]:
                         others=one["others"],
                         cota=of.get(one["id"]),
                         fixos=one["fixos"],
+                        leaving=_leaving(going[one["id"]]),
                     )
                     for one in store.categories()
                 ],
@@ -103,8 +110,6 @@ def routes(store: Store) -> list[Route]:
 
     async def merge(request: Request) -> Response:
         source, sent = _id(request), await read(request, Merging)
-        if source == sent.into:
-            raise HTTPException(422, NOT_TAKEN)
         with _refused():
             categories.merge(store, source, sent.into, request.state.device, sent.seen)
         return listed()
@@ -114,11 +119,20 @@ def routes(store: Store) -> list[Route]:
             categories.remove(store, _id(request), request.state.device)
         return listed()
 
+    async def remove_seen(request: Request) -> Response:
+        category, sent = _id(request), await read(request, Removing)
+        lose, need = (removing.Held(**one.model_dump()) for one in (sent.seen.lose, sent.seen.need))
+        seen = removing.Leaving(lose, need)
+        with _refused():
+            categories.remove(store, category, request.state.device, seen, sent.into)
+        return listed()
+
     return [
         Route("/api/categories", look, methods=["GET"]),
         Route("/api/categories", add, methods=["POST"]),
         Route("/api/categories/{id:int}", change, methods=["PATCH"]),
         Route("/api/categories/{id:int}", remove, methods=["DELETE"]),
+        Route("/api/categories/{id:int}/remove", remove_seen, methods=["POST"]),
         Route("/api/categories/{id:int}/merge", merge, methods=["POST"]),
     ]
 
@@ -128,6 +142,10 @@ def _id(request: Request) -> int:
     if number > 10**15:  # more than the database counts to
         raise HTTPException(404, GONE)
     return number
+
+
+def _leaving(one: removing.Leaving) -> Leaving:
+    return Leaving(lose=Held(**asdict(one.lose)), need=Held(**asdict(one.need)))
 
 
 NAMELESS = Unfit(field="name", error="Dê um nome para a categoria.")
@@ -141,3 +159,7 @@ def _refused() -> Iterator[None]:
         raise HTTPException(404, GONE) from exc
     except categories.NotAsSeen as exc:
         raise HTTPException(409, CHANGED) from exc
+    except categories.NeedsAnother as exc:
+        raise HTTPException(422, "Escolha para onde vai o que ficaria sem categoria.") from exc
+    except categories.NotThatOne as exc:
+        raise HTTPException(422, NOT_TAKEN) from exc
