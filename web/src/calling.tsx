@@ -34,12 +34,14 @@ function callAt(text: string, cursor: number, names: string[]): Call | null {
   return found.length ? { start, typed, names: found } : null;
 }
 
-/** `onWrite` is told of the text once a name is in it. */
+/** `onWrite` is told of the text once a name is in it. `brought`: the text is one that was sent before, as it
+ * was (recalling.ts), and calls nobody new. */
 export function useCalling(
   chat: Chat,
   field: RefObject<HTMLTextAreaElement | null>,
   text: string,
   onWrite: (text: string) => void,
+  brought: boolean,
 ) {
   const [cursor, setCursor] = useState<number | null>(null); // null: the person is not in the field
   const [picked, setPicked] = useState<string | null>(null); // with the arrows or the mouse
@@ -62,7 +64,7 @@ export function useCalling(
   }, [text, closed]);
 
   const others = chat.people.filter(({ id }) => id !== chat.person.id).map(({ name }) => name);
-  const found = cursor === null ? null : callAt(text, cursor, ["nheww", ...others]);
+  const found = cursor === null || brought ? null : callAt(text, cursor, ["nheww", ...others]);
   const done = closed && found?.start === closed.start && found.typed.startsWith(closed.typed);
   const call = done ? null : found;
   const names = call?.names ?? [];

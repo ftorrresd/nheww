@@ -761,6 +761,11 @@ export interface MethodName {
   name: string;
 }
 
+export interface Mine {
+  texts: Array<Written>;
+  before: number | null;
+}
+
 export interface Missed {
   says: string;
   lines: Array<string>;
@@ -1315,6 +1320,11 @@ export interface WhichConta {
 export interface WhichPrevisto {
   fixo: number;
   month: string;
+}
+
+export interface Written {
+  place: number;
+  text: string;
 }
 
 export interface YieldsOf {

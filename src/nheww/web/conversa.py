@@ -49,6 +49,7 @@ from .wire import (
     Item,
     Lines,
     MergeOffer,
+    Mine,
     Newer,
     NewMessage,
     News,
@@ -65,6 +66,7 @@ from .wire import (
     Result,
     Span,
     Tap,
+    Written,
     answer,
     made_at,
     read,
@@ -85,6 +87,7 @@ PACE = 1.0
 DEVICE_FEEDS = 3
 
 PAGE = 50
+MINE = 20  # of what one person wrote
 LARGEST_OPENING = 1000  # items, for whoever comes back to that many unread
 
 
@@ -213,6 +216,13 @@ def routes(
                 after=following[-1]["id"] if newer else None,
             )
         )
+
+    async def mine(request: Request) -> Response:
+        """What this person wrote, without what the others said in between."""
+        me = request.state.device.person.id
+        found, more = await store.written_by(me, _number(request, "before"), MINE)
+        texts = [Written(place=one["id"], text=one["text"]) for one in found]
+        return answer(Mine(texts=texts, before=texts[0].place if more else None))
 
     async def write(request: Request) -> Response:
         """The answer does not wait for nheww, which begins to look at the message after it."""
@@ -363,6 +373,7 @@ def routes(
         Route("/api/conversa/older", older),
         Route("/api/conversa/newer", newer),
         Route("/api/conversa/around", around),
+        Route("/api/conversa/mine", mine),
         Route("/api/conversa/search", find, methods=["POST"]),
         Route("/api/conversa/live", live),
     ]

@@ -858,6 +858,18 @@ class Around(Page, Newer):
     """An item with the ones before and after it."""
 
 
+class Written(Wire):
+    place: int
+    text: str
+
+
+class Mine(Wire):
+    """What the person who asks wrote, to be sent again."""
+
+    texts: list[Written]  # by place
+    before: int | None  # what to ask for to get the ones before these; None: there are none
+
+
 Reached = Annotated[int, Field(strict=True, ge=0, le=10**15)]
 
 

@@ -7,6 +7,7 @@ import {
   discard,
   erase,
   live,
+  mine,
   newer,
   older,
   react,
@@ -15,7 +16,7 @@ import {
   upload,
   write,
 } from "./api";
-import type { Item, News, Person, PersonDoing, PersonReach, Piece } from "./api-types";
+import type { Item, Mine, News, Person, PersonDoing, PersonReach, Piece } from "./api-types";
 import { aheadBy, setAhead, setClock, today } from "./clock";
 import { Doing } from "./doing";
 import type { Chosen, Kept, Raw, Tap, Waiting } from "./kept";
@@ -80,6 +81,13 @@ interface Stretch {
   before: number | null;
   after: number | null;
   loading: boolean;
+}
+
+/** Something this person sent, as the up arrow brings it back. */
+export interface Sent {
+  place: number; // Infinity: the program does not have it yet
+  key?: string | null;
+  text: string;
 }
 
 const stretch = (before: number | null, after: number | null): Stretch => ({
@@ -152,6 +160,9 @@ export class Chat {
   private latest: Item[] = []; // the newest messages, also while `items` are older ones
   private newest = stretch(null, null);
   private past: Stretch | null = null; // around an old message, far from the newest
+  /** What this person sent before the newest messages, as far back as the arrow went. */
+  private sentEarlier: Mine | null = null;
+  private fetching: Promise<boolean> | null = null; // more of it is on its way
   private wanted: number | null = null; // where a notification leads, until it is shown
   private trip = 0; // to the last message the person asked for
   private at = 0; // the feed goes on from here
@@ -316,6 +327,7 @@ export class Chat {
     this.people = opening.people;
     this.newest = stretch(opening.before, null);
     this.past = null;
+    this.sentEarlier = null;
     this.trip++;
     this.at = opening.at;
     this.restored = opening.restored;
@@ -688,6 +700,62 @@ export class Chat {
     } catch (problem) {
       if (!(problem instanceof Refused)) throw problem;
       // The next connection asks again.
+    }
+  }
+
+  // --- what was sent before ------------------------------------------------------------------
+
+  /** What this person sent that has words, by place, up to what still waits here. Without holes. */
+  private sent(): Sent[] {
+    const start = this.newest.before ?? 0;
+    const earlier = this.sentEarlier?.texts ?? [];
+    return [
+      ...earlier.filter(({ place }) => place < start && !this.known.get(place)?.deleted),
+      ...this.latest
+        .filter((item) => this.mine(item) && !item.deleted)
+        .map(({ id, key, text }) => ({ place: id, key, text })),
+      ...this.waiting.map(({ key, text }) => ({ place: Infinity, key, text })),
+    ].filter(({ text }) => text.trim());
+  }
+
+  /** -> the one before it and the one after it, also when it was deleted meanwhile. */
+  private besides(one: Sent): [Sent | undefined, Sent | undefined] {
+    const all = this.sent();
+    // One that waited has a place by now.
+    const here = all.findIndex(({ place, key }) => (key && key === one.key) || (place === one.place && place < Infinity));
+    if (here >= 0) return [all[here - 1], all[here + 1]];
+    return [all.filter(({ place }) => place < one.place).at(-1), all.find(({ place }) => place > one.place)];
+  }
+
+  /** null: the last one of all. */
+  sentBefore(one: Sent | null): Sent | undefined {
+    return one ? this.besides(one)[0] : this.sent().at(-1);
+  }
+
+  sentAfter(one: Sent): Sent | undefined {
+    return this.besides(one)[1];
+  }
+
+  /** Fetch more of what this person sent, before all that is here. -> whether there was more. */
+  olderSent(): Promise<boolean> {
+    this.fetching ??= this.fetchSent().finally(() => (this.fetching = null));
+    return this.fetching;
+  }
+
+  private async fetchSent(): Promise<boolean> {
+    const { newest, sentEarlier: had } = this;
+    const start = newest.before;
+    if (start === null || had?.before === null) return false;
+    const before = Math.min(had?.before ?? start, start);
+    try {
+      const page = await mine(before);
+      if (newest !== this.newest || had !== this.sentEarlier) return false;
+      this.sentEarlier = { texts: [...page.texts, ...(had?.texts ?? [])], before: page.before };
+      return page.texts.length > 0;
+    } catch (problem) {
+      if (!(problem instanceof Refused)) throw problem;
+      this.complain(problem.message);
+      return false;
     }
   }
 
