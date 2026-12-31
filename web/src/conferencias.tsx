@@ -1,4 +1,4 @@
-// A conferência: the extratos of the casa, compared with what is registered. Its item in the conversa, which counts
+// A conferência: the extratos of the casa, and the faturas of its cartões, compared with what is registered. Its item in the conversa, which counts
 // as nheww goes on and then asks one question after the other, and its page, with every question first, and then what each movimento came
 // to: what was corrected, what was added, and what was right.
 // nheww compares (reconciling.py); here is only what it says, and what a person does with it.
@@ -55,7 +55,16 @@ function repeated({ count, new: fresh }: ExtratoShown): string {
 }
 
 function Of({ extrato, today }: { extrato: ExtratoShown; today: string }) {
-  const { conta, first, last, count } = extrato;
+  const { conta, first, last, count, fatura } = extrato;
+  if (fatura) {
+    return (
+      <>
+        <b>{conta}</b>, {inOnePiece(`fatura que ${fatura.due < today ? "venceu" : "vence"} em ${dayName(fatura.due, today)}`)}
+        {fatura.open && ", ainda aberta"}, {inOnePiece(movimentosOf(count))}
+        {inOnePiece(repeated(extrato))}
+      </>
+    );
+  }
   const days = periodName({ kind: "dates", first, last }, today);
   return (
     <>
@@ -65,26 +74,72 @@ function Of({ extrato, today }: { extrato: ExtratoShown; today: string }) {
   );
 }
 
+/** Whose a file is, after "com" or "Descartar". */
+const itsName = ({ conta, fatura }: ExtratoShown) => (fatura ? `a fatura do cartão ${conta}` : `o extrato de ${conta}`);
+
+/** What the files of a conferência are: extratos, faturas, or both. */
+function filesOf({ extratos }: ConferenciaShown) {
+  const faturas = extratos.filter(({ fatura }) => fatura).length;
+  const several = extratos.length > 1;
+  if (!faturas) return several ? { the: "os extratos", on: "Nos extratos" } : { the: "o extrato", on: "No extrato" };
+  if (faturas === extratos.length) return several ? { the: "as faturas", on: "Nas faturas" } : { the: "a fatura", on: "Na fatura" };
+  return { the: "os arquivos", on: "Nos arquivos" };
+}
+
 const isWrong = ({ off }: ExtratoShown) => off !== null && off !== "0,00";
 
 /** What came of adding the movimentos up. */
 function Sum({ extrato }: { extrato: ExtratoShown }) {
-  const { off, unread, closing, comes_to } = extrato;
+  const { off, unread, closing, comes_to, fatura } = extrato;
   const lost =
     unread > 0 && ` Não deu para ler ${unread === 1 ? "1 linha" : `${unread.toLocaleString("pt-BR")} linhas`} do arquivo.`;
+  if (fatura && off === null) return <>Não deu para conferir a soma, porque falta no arquivo o total desta fatura ou o da anterior.{lost}</>;
+  if (fatura && !isWrong(extrato)) return <>A soma bate com o total da fatura, {money(fatura.total)}.{lost}</>;
   if (off === null) {
     return <>Não deu para conferir a soma, porque falta no arquivo o saldo do começo ou o do fim.{lost}</>;
   }
   if (!isWrong(extrato)) return <>A soma bate com o saldo do extrato.{lost}</>;
   return (
     <>
-      <b>A soma não bate com o saldo do extrato.</b> No fim, o banco diz {money(closing)}, e as movimentações que eu li dão{" "}
+      <b>{fatura ? "A soma não bate com o total da fatura." : "A soma não bate com o saldo do extrato."}</b>{" "}
+      {fatura ? "O banco diz" : "No fim, o banco diz"} {money(closing)}, e as movimentações que eu li dão{" "}
       {money(comes_to)}. A diferença é de {money(positive(off))}.{lost} Pode faltar alguma movimentação.
     </>
   );
 }
 
 const money = (amount: string | null) => inOnePiece(`R$ ${amount}`);
+
+/** The cards on a fatura that nobody registered. */
+function Unknown({ extrato: { fatura } }: { extrato: ExtratoShown }) {
+  if (!fatura?.unknown.length) return null;
+  const several = fatura.unknown.length > 1;
+  const which = new Intl.ListFormat("pt-BR").format(fatura.unknown);
+  return (
+    <p class="note">
+      {inOnePiece(several ? `Os finais ${which} não estão no cadastro deste cartão.` : `O final ${which} não está no cadastro deste cartão.`)}{" "}
+      Diga quem usa em{" "}
+      <a class="link" href="#/contas">
+        Contas e cartões
+      </a>
+      .
+    </p>
+  );
+}
+
+/** The faturas that a conta paid and nheww has not. */
+function MissingFaturas({ one, today }: { one: ConferenciaShown; today: string }) {
+  return (
+    <>
+      {one.missing.map(({ cartao, name, due }) => (
+        <p key={`${cartao} ${due}`} class="missing-fatura">
+          {inOnePiece(`Falta a fatura do cartão ${name} que ${due < today ? "venceu" : "vence"} em ${dayName(due, today)}.`)} Mande na conversa para
+          eu conferir as compras.
+        </p>
+      ))}
+    </>
+  );
+}
 
 /** What of the file nobody read, and so may be missing. */
 function Missed({ extrato: { missed } }: { extrato: ExtratoShown }) {
@@ -125,7 +180,10 @@ function Reading({ one, alone, busy, act, onRegister }: { one: ExtratoRead; onRe
   const far = one.asks !== "is_one" && progress(one);
   const fresh = one.asks === "new_conta" || one.asks === "new_cartao";
   const called = one.called && ` (${one.called})`;
-  const which = one.asks === "conta" || (one.asks === "new_conta" && there);
+  const which = one.asks === "conta" || one.asks === "cartao" || (fresh && there);
+  const words = one.fatura
+    ? { is: "É a fatura de um cartão?", yes: "Sim, é uma fatura", which: "De qual cartão é esta fatura?", there: "Já está cadastrado", none: ["Não é este", "Nenhum destes"] }
+    : { is: "É o extrato de uma conta?", yes: "Sim, é um extrato", which: "De qual conta é este extrato?", there: "Já está cadastrada", none: ["Não é esta", "Nenhuma destas"] };
   return (
     <div class="file">
       {!alone && (which || fresh) && <b>{one.file}</b>}
@@ -138,9 +196,9 @@ function Reading({ one, alone, busy, act, onRegister }: { one: ExtratoRead; onRe
         <>
           <p>
             {one.asks === "is_one"
-              ? `Não tenho certeza do que é ${one.file}. É o extrato de uma conta?`
+              ? `Não tenho certeza do que é ${one.file}. ${words.is}`
               : which
-                ? "De qual conta é este extrato?"
+                ? words.which
                 : one.asks === "new_cartao"
                   ? inOnePiece(`Esta fatura${called} é de um cartão que ainda não está cadastrado.`)
                   : inOnePiece(`Este extrato${called} é de uma conta que ainda não está cadastrada.`)}
@@ -149,7 +207,7 @@ function Reading({ one, alone, busy, act, onRegister }: { one: ExtratoRead; onRe
             {one.asks === "is_one" ? (
               <>
                 <button type="button" aria-disabled={busy} onClick={() => act(() => sayIsExtrato(one.id, true))}>
-                  Sim, é um extrato
+                  {words.yes}
                 </button>
                 <button type="button" aria-disabled={busy} onClick={() => act(() => sayIsExtrato(one.id, false))}>
                   Não é
@@ -165,9 +223,9 @@ function Reading({ one, alone, busy, act, onRegister }: { one: ExtratoRead; onRe
                 <button
                   type="button"
                   aria-disabled={busy}
-                  onClick={() => (one.asks === "conta" ? act(() => sayConta(one.id, null)) : setThere(false))}
+                  onClick={() => (one.asks === "conta" || one.asks === "cartao" ? act(() => sayConta(one.id, null)) : setThere(false))}
                 >
-                  {one.contas.length === 1 ? "Não é esta" : "Nenhuma destas"}
+                  {words.none[one.contas.length === 1 ? 0 : 1]}
                 </button>
               </>
             ) : (
@@ -177,7 +235,7 @@ function Reading({ one, alone, busy, act, onRegister }: { one: ExtratoRead; onRe
                 </button>
                 {one.contas.length > 0 && (
                   <button type="button" class="bare" onClick={() => setThere(true)}>
-                    Já está cadastrada
+                    {words.there}
                   </button>
                 )}
               </>
@@ -209,7 +267,7 @@ function GoOn({ extrato, conferencia, alone, busy, act }: { extrato: ExtratoShow
     <button
       type="button"
       class={alone ? "main" : undefined}
-      aria-label={alone ? undefined : `Continuar assim mesmo com o extrato de ${extrato.conta}`}
+      aria-label={alone ? undefined : `Continuar assim mesmo com ${itsName(extrato)}`}
       aria-disabled={busy}
       onClick={() => act(() => (alone ? beginConferencia(conferencia) : goOnWith(extrato.id)))}
     >
@@ -233,19 +291,20 @@ function worth({ waits_out, waits_in }: ConferenciaShown): string {
 
 /** How far it is, and what came of it. */
 function said(one: ConferenciaShown): string {
-  const { step, count, right, corrected, added, waits, out, ended_by } = one;
+  const { step, count, right, corrected, added, waits, out, later, ended_by } = one;
   if (one.undone_by !== null) return `Desfeita por ${one.undone_by}.`;
   if (step === "collecting") return "";
   if (step === "comparing") {
     return `Conferindo… ${(count - waits).toLocaleString("pt-BR")} de ${movimentosOf(count)} já ${count - waits === 1 ? "resolvida" : "resolvidas"}.`;
   }
   if (!count) return ended_by ? `Encerrada por ${ended_by}.` : "";
-  if (step === "finished" && right && !corrected && !added && !waits && !out) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
+  if (step === "finished" && right && !corrected && !added && !waits && !out && !later) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
   const all = [
     ...some(right, "já estava certo", "já estavam certos"),
     ...some(corrected, "corrigido", "corrigidos"),
     ...some(added, "incluído", "incluídos"),
     ...some(out, "ficou de fora", "ficaram de fora"),
+    ...some(later, "parcela sem lançamento", "parcelas sem lançamento"),
     ...(step === "finished" ? some(waits, "ficou por responder", "ficaram por responder") : some(waits, "por responder", "por responder")),
   ].join(", ") + worth(one);
   if (step === "asking") return `${all}.`;
@@ -357,9 +416,13 @@ function Answers({ asks, alone, children, onDone }: AnswersProps) {
 }
 
 const TheBanks = ({ asks, of }: { asks: ConferenciaAsks; of?: string }) =>
-  asks.bank ? <p class="note the-banks">{inExtrato(of)}: {asks.bank}</p> : null;
-const inExtrato = (conta?: string) => (conta ? `No extrato de ${conta}` : "No extrato");
-const ALONE = "Pode mandar outros extratos também. Dez minutos depois do último, eu começo sozinho.";
+  asks.bank ? <p class="note the-banks">{inFile(asks.fatura, of)}: {asks.bank}</p> : null;
+/** Where the bank says it. `name`: of the conta or the cartão, when there are several. */
+const inFile = (fatura: boolean, name?: string) => {
+  if (fatura) return name ? `Na fatura do cartão ${name}` : "Na fatura";
+  return name ? `No extrato de ${name}` : "No extrato";
+};
+const ALONE = "Pode mandar outros extratos e faturas também. Dez minutos depois do último, eu começo sozinho.";
 
 // --- in the conversa ---------------------------------------------------------------------------------------------
 
@@ -401,7 +464,7 @@ export function ConferenciaItem({ one, today, onReply, onRegister }: ItemProps) 
           {extrato.held && !alone && (
             <div class="answers">
               <GoOn {...{ extrato, conferencia: one.id, alone, busy, act }} />
-              <DiscardFile what={() => discardExtrato(extrato.id)} name={`o extrato de ${extrato.conta}`} {...{ busy, act }} />
+              <DiscardFile what={() => discardExtrato(extrato.id)} name={itsName(extrato)} {...{ busy, act }} />
             </div>
           )}
         </div>
@@ -417,6 +480,7 @@ export function ConferenciaItem({ one, today, onReply, onRegister }: ItemProps) 
       <p class="note done" role="status">
         {done}
       </p>
+      <MissingFaturas {...{ one, today }} />
       {asks && (
         <div class="question">
           {one.asks_of > 1 && (
@@ -510,7 +574,8 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
   const waits = those("waits");
   // What nheww is still at, and what it has no model for, are no question to anybody.
   const open = waits.filter(({ doubt }) => !doubt);
-  const several = new Set(one.extratos.map(({ conta }) => conta)).size > 1;
+  const several = new Set(one.extratos.map(({ conta, fatura }) => `${conta} ${!!fatura}`)).size > 1;
+  const files = filesOf(one);
   const lines = { panel, today, several, yields, onEdit, onSaving };
   return (
     <div class="conferencia">
@@ -523,11 +588,12 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
           <p class={isWrong(extrato) ? "wrong" : "note"}>
             <Sum extrato={extrato} />
           </p>
+          <Unknown extrato={extrato} />
           <Missed extrato={extrato} />
           {!alone && !undone_on && (collecting || extrato.held) && (
             <div class="answers">
               <GoOn {...{ extrato, conferencia: one.id, alone, busy, act }} />
-              <DiscardFile what={() => discardExtrato(extrato.id)} name={`o extrato de ${extrato.conta}`} {...{ busy, act }} />
+              <DiscardFile what={() => discardExtrato(extrato.id)} name={itsName(extrato)} {...{ busy, act }} />
             </div>
           )}
         </div>
@@ -546,18 +612,19 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
         {undone_on ? (
           <>
             Desfeita por {one.undone_by} em {inOnePiece(fullDay(undone_on))}. Para conferir de novo, mande{" "}
-            {one.extratos.length > 1 ? "os extratos" : "o extrato"} outra vez.
+            {files.the} outra vez.
           </>
         ) : (
           inOnePiece(said(one))
         )}
       </p>
       {canBegin(one) && <p class="how note">{ALONE}</p>}
+      {!undone_on && <MissingFaturas {...{ one, today }} />}
       <Doing {...{ one, undoing }} />
       <Stay {...{ panel, today, stayed, onEdit }} />
       {panel.chat.connected && <Problem of={list} />}
       {one.step === "collecting" || undone_on ? (
-        <Movimentos {...lines} title={one.extratos.length > 1 ? "Nos extratos" : "No extrato"} those={kept} />
+        <Movimentos {...lines} title={files.on} those={kept} />
       ) : (
         <>
           <Questions
@@ -579,18 +646,24 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
             note="Alguém excluiu estes ou preferiu não registrar, e eles não voltam sozinhos."
             those={those("out")}
           />
+          <Movimentos
+            {...lines}
+            title="Parcelas sem lançamento"
+            note={`São de compras parceladas que ninguém contou, R$ ${one.later_amount} ao todo. Já estão no total da fatura, mas eu ainda não registro parcelas.`}
+            those={those("later")}
+          />
         </>
       )}
       <Movimentos
         {...lines}
         title="Esperando vocês"
-        note="São de um extrato em que a soma não bate. Só confiro estas quando alguém disser para continuar."
+        note="São de um arquivo em que a soma não bate. Só confiro estas quando alguém disser para continuar."
         those={held}
       />
       <Movimentos
         {...lines}
         title="Deixadas de fora a pedido"
-        note="Vocês pediram para ignorar estas. Elas contam na soma do extrato, e não viram lançamento."
+        note="Vocês pediram para ignorar estas. Elas contam na soma do arquivo, e não viram lançamento."
         those={ignored}
       />
     </div>
@@ -655,7 +728,7 @@ function Doing({ one, undoing }: { one: ConferenciaShown; undoing: Undoing | nul
   }
   const undo = asking === "undo";
   const title = undo ? "Desfazer a conferência?" : "Encerrar a conferência?";
-  const files = one.extratos.length > 1 ? "os extratos" : "o extrato";
+  const files = filesOf(one).the;
   const waiting = one.readings.length + one.extratos.filter(({ held }) => held).length;
   return (
     <div
@@ -900,7 +973,7 @@ function Movimentos({ panel, today, several, yields, title, note, those, onEdit,
       </h2>
       {note && <p class="note">{note}</p>}
       <ul class="entries" aria-label={title}>
-        {those.flatMap(({ number, date, entry, saving, text, way, amount, was, conta }, n) => [
+        {those.flatMap(({ number, date, entry, saving, text, way, amount, was, conta, fatura, digits, parcela }, n) => [
           date !== those[n - 1]?.date && (
             <li key={date} class="day">
               <span>{dayName(date, today)}</span>
@@ -915,7 +988,7 @@ function Movimentos({ panel, today, several, yields, title, note, those, onEdit,
               under={
                 <>
                   {was && <Corrected {...{ was, entry, today }} />}
-                  <OnExtrato {...{ text, date, entry, today }} on={inExtrato(several ? conta : undefined)} sum={yields.find((one) => one.entry === entry.number)} />
+                  <OnExtrato {...{ text, date, entry, today }} on={inFile(fatura, several ? conta : undefined)} card={digits} sum={yields.find((one) => one.entry === entry.number)} />
                 </>
               }
             />
@@ -926,7 +999,7 @@ function Movimentos({ panel, today, several, yields, title, note, those, onEdit,
               onSaving={onSaving}
               under={
                 <>
-                  {inExtrato(several ? conta : undefined)}: {text}
+                  {inFile(fatura, several ? conta : undefined)}: {text}
                   {saving.date !== date && `. Vocês contaram no dia ${dayName(saving.date, today)}`}
                 </>
               }
@@ -935,7 +1008,7 @@ function Movimentos({ panel, today, several, yields, title, note, those, onEdit,
             <li key={number} class="message entry">
               <div class="line">
                 <div class="row">
-                  <What name={text || "Sem descrição"} rest={several ? [conta] : []} />
+                  <What name={text || "Sem descrição"} rest={[several && conta, parcela && `parcela ${parcela}`, digits && `final ${digits}`].filter((one) => !!one)} />
                   <Amount of={amount} way={way} says={way === "in" ? "entrou" : "saiu"} />
                 </div>
               </div>
@@ -953,15 +1026,17 @@ interface OnExtratoProps {
   date: string;
   entry: Entry;
   today: string;
+  card: string | null; // the last digits of the one it was bought with
   sum?: YieldsOf;
 }
 
 /** What the bank has of a lançamento: a movimento, or the yields of a month. */
-function OnExtrato({ on, text, date, entry, today, sum }: OnExtratoProps) {
+function OnExtrato({ on, text, date, entry, today, card, sum }: OnExtratoProps) {
   if (!sum || sum.count === 1) {
     return (
       <>
         {on}: {text}
+        {card && inOnePiece(`, final ${card}`)}
         {entry.date !== date && `. O lançamento é de ${dayName(entry.date, today)}`}
       </>
     );

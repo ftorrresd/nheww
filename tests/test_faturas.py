@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from nheww import printed
 from tests.extratos import ofx
 from tests.helpers import is_new, use
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
@@ -146,9 +147,6 @@ async def test_what_was_paid_in_another_way_is_not_it(casa, ana):
     pix = (await added(ana, date="2026-11-12", amount="45", method="pix"))["entry"]["number"]
     seen = await checked(casa, ana, the_fatura(LUNCH, total=45))
     assert came(seen) == ["waits"] and (await entry(ana, pix))["method_code"] == "pix"
-
-
-# --- whose it is ------------------------------------------------------------------------------------------------
 
 
 # --- the payment --------------------------------------------------------------------------------------------------
@@ -351,3 +349,100 @@ async def test_undone_the_fatura_is_worked_out_again(casa, ana):
     now = [await fatura(ana, cartao, month) for month in ("2026-10", "2026-11", "2026-12")]
     new = [{**one, "ledger": 0, "entries": [{**each, "revision": 0} for each in one["entries"]]} for one in now]
     assert new == [{**one, "ledger": 0, "entries": [{**each, "revision": 0} for each in one["entries"]]} for one in was]
+
+
+# --- as a bank prints it ---------------------------------------------------------------------------------------------
+
+# One cartão with two cards, grouped by what they are, so the days go up and down.
+PRINTED = """Fatura do Cartão Lua
+Vencimento 05/12/2026
+Total da Fatura R$ 208,90
+Resumo da fatura
+Ana S Souza  (Cartão 1234)
+SALDO FATURA ANTERIOR R$ 1.208,26
+Pagamentos/Créditos
+03/11 PGTO DEBITO CONTA 1234 000001234 200 BR R$ -1.100,00
+04/11 PGTO DEBITO CONTA 1234 000001234 200 BR R$ -108,26
+20/11 PADARIA LUA MANAUS BR R$ -22,50
+21/11 DESC AUTOMATICO ANUD. TIT-PARC 03/12 R$ -60,00
+Compras
+12/11 PADARIA LUA MANAUS BR R$ 22,50
+11/11 PADARIA LUA MANAUS BR R$ 22,50
+14/11 HOTEL SOL LISBOA PT R$ 15,60
+*** 3,00 DOLAR AMERICANO
+Cotação do Dólar de 03/10: R$ 5,2000
+Outros
+21/11 ANUIDADE DIFERENCIADA TIT-PARC 03/12 R$ 60,00
+15/11 IOF - COMPRA NO EXTERIOR R$ 0,40
+10/11 ENCARGOS FINANC ROTATIVO R$ 0,40
+Subtotal R$ 38,90
+Bruno M Lima (Cartão 5678)
+13/11 LOJA AZUL R$ 170,00
+Subtotal R$ 170,00
+Total da Fatura R$ 208,90
+"""
+
+
+def reads_a_fatura(there: dict[int, str]) -> dict:
+    """The lines of PRINTED, by a model that takes everything for a purchase: what the program knows is not left to it."""
+    movements, stated, nothing = [], [], []
+    for number, text in there.items():
+        amounts, day = printed.amounts(text), printed.begins_with_day(text)
+        if "DOLAR AMERICANO" in text or "Cotação" in text:
+            movements[-1]["lines"] = f"{movements[-1]['lines'].split('-')[0]}-{number}"
+        elif day and amounts:
+            movements.append({"lines": str(number), "day": text[:5], "amount": text[amounts[0].start : amounts[0].end].replace("R$", "").strip(), "way": "out"})
+        else:
+            nothing.append(number)
+            for what, words in (("total", "Total da Fatura"), ("previous", "SALDO FATURA ANTERIOR"), ("due", "Vencimento")):
+                if text.startswith(words):
+                    stated.append({"what": what, "line": number, "value": text[len(words) :].replace("R$", "").strip()})
+    return {"movements": movements, "nothing": ", ".join(map(str, nothing)), "stated": stated}
+
+
+async def printed_fatura(casa, phone) -> dict:
+    conta = await the_conta(phone)
+    await made(phone, "Cartão Lua", 28, 5, conta=conta, digits=[HOLDER, {"digits": "5678", "use": "additional", "person": 2}])
+    casa.llm.recognised = [{"is": "fatura", "bank": "Banco Lua"}]
+    casa.llm.lines = [reads_a_fatura]
+    casa.llm.settles = [lambda there: [is_new(m, "Padaria Lua" if "PADARIA" in name else name.title(), "Casa") for name, m in there.items()]] * 3
+    answer = await send(phone, PRINTED.encode(), key="p", name="fatura.txt")
+    assert answer.status_code == 201, answer.text
+    await casa.engine.idle()
+    return await begin(casa, phone, await item(phone))
+
+
+async def test_a_printed_fatura_comes_to_its_total(casa, ana):
+    seen = await printed_fatura(casa, ana)
+    [extrato] = seen["conferencia"]["extratos"]
+    assert (extrato["off"], extrato["fatura"]["total"], extrato["fatura"]["due"], extrato["count"]) == ("0,00", "208,90", "2026-12-05", 11)
+    assert seen["conferencia"]["step"] == "finished" and came(seen) == ["added"] * 11
+    found = {(one["date"][-2:], one["entry"]["kind"], one["entry"]["counterparty"], one["amount"], one["entry"]["person"]) for one in seen["movimentos"]}
+    assert ("13", "expense", "Loja Azul", "170,00", "Bruno") in found
+    assert ("20", "refund", "Padaria Lua", "22,50", "Ana") in found  # nothing but the minus says so
+    assert {("21", "expense", "Banco Lua", "60,00", "Ana"), ("21", "refund", "Banco Lua", "60,00", "Ana")} <= found
+    assert [one["later"] for one in [seen["conferencia"]]] == [0]  # a discount on the yearly fee is no parcela
+    assert next(one["text"] for one in seen["movimentos"] if one["amount"] == "15,60") == "HOTEL SOL LISBOA PT"
+    assert (await figures(ana, "2026-11"))["spending"] == "208,90"
+
+
+async def test_of_two_equal_purchases_nobody_knows_which_came_back_but_the_yearly_fee_is_known(casa, ana):
+    seen = await printed_fatura(casa, ana)
+    back = [one["entry"]["number"] for one in seen["movimentos"] if one["entry"]["kind"] == "refund"]
+    of = [(await entry(ana, number))["refund_of"] for number in back]
+    assert [one and one["counterparty"] for one in of] == [None, "Banco Lua"]
+
+
+async def test_a_fatura_that_the_conta_paid_in_two_is_two_transferencias(casa, ana):
+    """The conta had not enough on the day, and the bank took the rest on the next one."""
+    conta = await the_conta(ana)
+    cartao = await lua_azul(ana, conta=conta)
+    lines = [("02", "-1100.00", "Pagto cartão crédito - VISA INFINITE"), ("03", "-108.26", "Pagto cartão crédito - VISA INFINITE")]
+    seen = await checked(casa, ana, the_extrato(*lines))
+    assert came(seen) == ["added", "added"]
+    paid = [("03", "1100.00", "PGTO DEBITO CONTA 1234 000001234 200 BR"), ("04", "108.26", "PGTO DEBITO CONTA 1234 000001234 200 BR")]
+    seen = await checked(casa, ana, the_fatura(*paid, ("10", "-0.40", "ENCARGOS FINANC ROTATIVO"), ("11", "-0.10", "IOF DIAR ROT PF REF.09/26"), total=0.50), key="2")
+    assert came(seen) == ["right", "right", "added", "added"]
+    assert [one[:2] for one in await transfers(casa)] == [("2026-11-02", 110000), ("2026-11-03", 10826)]
+    assert (await fatura(ana, cartao, "2026-10"))["fatura"]["paid"] == "1.208,26"
+    assert (await figures(ana, "2026-11"))["spending"] == "0,50"

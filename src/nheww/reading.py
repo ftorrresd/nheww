@@ -555,9 +555,10 @@ class Readings:
             one = replace(one, due=due)
         month = faturas.month_of(cartao, one, name or "")
         closes = one.closes or cartao.in_month(month).closing(month)
-        return replace(
-            one, open=one.open or closes > min(self._sent(row), one.made or date.max)
-        ), month
+        is_open = one.open or closes > min(self._sent(row), one.made or date.max)
+        # The day it is due is its own from now on, whatever becomes of the ones of the cartão.
+        due = one.due or cartao.in_month(month).due_day(month)
+        return replace(one, open=is_open, due=due), month
 
     def _fail(self, row: DbRow, says: str) -> None:
         with self._db.transaction():

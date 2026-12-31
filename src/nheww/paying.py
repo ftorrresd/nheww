@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from . import bankwords, cardwords
@@ -32,6 +33,7 @@ class Missing:
     cartao: int
     name: str
     month: str
+    due: date
 
 
 def by_conta(one: Seen) -> bool:
@@ -80,7 +82,7 @@ def _telling(cartao: Cartao, every: Iterable[Cartao]) -> set[str]:
 
 # What says of no cartão which one it is.
 _PLAIN = set(
-    "cartao cartoes card credito fatura gastos visa mastercard elo black gold platinum banco bank on line internet".split()
+    "cartao cartoes card credito fatura gastos visa mastercard elo amex black gold platinum infinite signature grafite classic standard internacional nacional universitario ourocard banco bank on line internet".split()
 )
 
 
@@ -115,7 +117,7 @@ def missing(store: Store, conferencia: int) -> list[Missing]:
             continue
         month = cartoes.paid_by(cartao, row["id"])
         if month is not None and not cartao.was_sent(month):
-            found[cartao.id, month] = Missing(cartao.id, cartao.name, month)
+            found[cartao.id, month] = Missing(cartao.id, cartao.name, month, cartao.due_day(month))
     return list(found.values())
 
 

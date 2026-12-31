@@ -908,7 +908,7 @@ CREATE TABLE extratos (
     conferencia_id INTEGER NOT NULL REFERENCES conferencias (id) ON DELETE CASCADE,
     attachment_id  INTEGER REFERENCES attachments (id) ON DELETE SET NULL,
     conta_id       INTEGER REFERENCES contas (id),
-    -- Of a fatura: its cartão, the month that cartoes.py calls it by, the days that the bank gives it, when the file has them,
+    -- Of a fatura: its cartão, the month that cartoes.py calls it by, the day it closed, when the file says it, the day it is due,
     -- and whether it was still open when the file was made. The closed one of a month counts, and no open one before it
     -- (faturas.py).
     cartao_id      INTEGER REFERENCES cartoes (id),

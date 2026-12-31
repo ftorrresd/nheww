@@ -49,6 +49,21 @@ def find(db: Database, cartao: int, day: date, cents: int, text: str) -> Of | No
     )
 
 
+def of_fee(db: Database, cartao: int, day: date, cents: int, fee: str) -> int | None:
+    """What the bank charged for itself (cardwords.fee) and gives back: the last one of that amount that was not given back."""
+    return db.value(
+        "SELECT t.id FROM transactions t WHERE t.status = 'confirmed' AND t.kind = 'expense' AND t.cartao_id = ?1 AND t.description = ?2"
+        " AND t.amount_cents = ?3 AND t.occurred_on BETWEEN ?4 AND ?5"
+        " AND NOT EXISTS (SELECT 1 FROM transactions r WHERE r.refund_of = t.id AND r.status = 'confirmed')"
+        " ORDER BY t.occurred_on DESC, t.id LIMIT 1",
+        cartao,
+        fee,
+        cents,
+        day - LONGEST,
+        day,
+    )
+
+
 def _purchases(db: Database, cartao: int, day: date) -> list[Row]:
     return db.rows(
         "SELECT t.id, t.amount_cents, t.counterparty_id, t.category_id, t.description, p.name AS counterparty, c.name AS category,"

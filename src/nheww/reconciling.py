@@ -525,22 +525,24 @@ class Reconciling:
         if paying.by_cartao(each):
             self._pay(number, each, cartao)
             return "done"
+        back = each.cents > 0
+        if back and any(one.conta < 0 and one.cents < 0 for one in open_ones):
+            return "later"
         if (fee := cardwords.fee(each.text)) is not None:
             bank = bank_of(self._db, each.conta) or cartao.name
             category = self._charges(bank, fee)
             if category is None:
                 return ""
-            kind = "refund" if each.cents > 0 else "expense"
-            self._add(number, each, New(kind, bank, category, "credit_card", fee), "program")
+            kind = "refund" if back else "expense"
+            of = refunding.of_fee(self._db, cartao.id, each.day, each.cents, fee) if back else None
+            self._add(number, each, New(kind, bank, category, "credit_card", fee, refund_of=of), "program")  # fmt: skip
             return "done"
-        if each.cents < 0:
+        if not back:
             return ""
-        if any(one.conta < 0 and one.cents < 0 for one in open_ones):
-            return "later"
-        of = refunding.find(self._db, cartao.id, each.day, each.cents, each.text)
-        if of is None:
+        found = refunding.find(self._db, cartao.id, each.day, each.cents, each.text)
+        if found is None:
             return ""
-        new = New("refund", of.counterparty, of.category, "credit_card", of.description, refund_of=of.purchase)  # fmt: skip
+        new = New("refund", found.counterparty, found.category, "credit_card", found.description, refund_of=found.purchase)  # fmt: skip
         self._add(number, each, new, "program")
         return "done"
 

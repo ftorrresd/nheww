@@ -557,6 +557,7 @@ class MissingFatura(Wire):
     cartao: int
     name: str  # of the cartão
     month: str
+    due: str
 
 
 class ExtratoShown(Wire):
@@ -658,6 +659,7 @@ class ConferenciaAsks(Wire):
     said: str  # "3 Pix de R$ 80,00 para Ronalda, em 05/11, 12/11 e 19/11. Foram de quê?"
     bank: str  # the bank's words of the first
     count: int  # movimentos
+    fatura: bool  # on the fatura of a cartão, and not on the extrato of a conta
     answers: list[AnswerOffered]
     more: list[AnswerOffered]  # the less likely ones, to be shown when `more_called` is tapped
     more_called: str
@@ -966,6 +968,7 @@ class MovimentoShown(Wire):
     way: Literal["in", "out"]
     text: str  # the bank's
     conta: str  # whose extrato it is on, or the cartão of the fatura
+    fatura: bool
     digits: str | None  # of the card it was bought with
     parcela: str | None  # "3/10"
     entry: Entry | None  # the lançamento it is

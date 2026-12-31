@@ -76,6 +76,8 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
     ["Categoria", entry.category ?? "Sem categoria"],
     ["Pagamento", entry.method ?? "Não informado"],
     ...(detail?.cartao ? [[entry.kind === "transfer" ? "Pagou a fatura" : "Cartão", detail.cartao]] : []),
+    ...(detail?.refund_of ? [["Compra estornada", inShort(detail.refund_of)]] : []),
+    ...(detail?.refunds ?? []).map((one) => ["Estorno", inShort(one)]),
     ...(detail?.conta ? [[entry.kind === "transfer" ? "De" : "Conta", detail.conta]] : []),
     ...(detail?.to_conta ? [["Para", detail.to_conta]] : []),
     [roles(entry.kind).person, entry.person ?? "Não informado"],
@@ -117,6 +119,9 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
     </div>
   );
 }
+
+/** Another lançamento, that this one goes with. */
+const inShort = ({ counterparty, amount, date }: Entry) => `${counterparty}, R$ ${amount}, ${fullDay(date)}`;
 
 /** Every parcela of a purchase, each a way to the month it counts in, where it is a line of its own. */
 function Purchase({ parcelas, open }: { parcelas: Parcela[]; open: Entry }) {

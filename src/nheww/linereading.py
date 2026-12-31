@@ -311,6 +311,7 @@ def _check(
     wrong: dict[int, str] = {}
     read = Read()
     year = part.year
+    minus_is_back = card and _purchases_have_no_mark(shown.values())
     read.said = [found for one in said.stated if (found := stated(one, shown, year))]
     days = {one.what: one.day for one in read.said}
     last = days.get("last") or days.get("closes") or days.get("due")
@@ -335,7 +336,7 @@ def _check(
                 "unfinished is only for the last lines, when others follow, and never for all"
             )
     for one in said.movements:
-        found = _movement(one, own, shown, year, card)
+        found = _movement(one, own, shown, year, card, minus_is_back)
         if isinstance(found, str):
             wrong.setdefault(one.lines[0], found)
         elif not set(found.lines) & wrong.keys():
@@ -358,7 +359,12 @@ def _check(
 
 
 def _movement(
-    one: Movement, own: dict[int, Row], shown: dict[int, Row], year: Year, card: bool
+    one: Movement,
+    own: dict[int, Row],
+    shown: dict[int, Row],
+    year: Year,
+    card: bool,
+    minus_is_back: bool,
 ) -> Found | str:
     if not one.lines or not set(one.lines) <= own.keys():
         return "a movement needs its lines, and only ones of these"
@@ -394,17 +400,33 @@ def _movement(
     if day is None:
         return f"the day {quoted(one.day)} is not printed there"
     # What is marked beside the amount counts before what anybody makes of it.
-    text = printed.words([row.text for row in rows], table=rows[0].cells is not None)
+    said = [row.text for row in rows]
+    if card:  # the dollars and the rate under a purchase abroad are none of its words
+        said = [each for each in said if not cardwords.about_the_exchange(each)] or said
+    text = printed.words(said, table=rows[0].cells is not None)
     if card:
-        way = _way_on_a_card(there, text) or one.way
+        way = _way_on_a_card(there, text, minus_is_back) or one.way
     else:
         way = next((found.way for found in there if found.way), None) or one.way
     return Found(tuple(one.lines), day, cents if way == "in" else -cents, text)
 
 
-def _way_on_a_card(there: Iterable[printed.Amount], text: str) -> Way | None:
-    """A minus is not what goes out there: in most files it is what comes back."""
+def _purchases_have_no_mark(rows: Iterable[Row]) -> bool:
+    """Do most of the lines with a day and an amount have it without a minus? Then a minus is money that comes back."""
+    marked = [
+        found[-1].way == "out" and not found[-1].letter
+        for row in rows
+        if printed.begins_with_day(row.text) and (found := printed.amounts(row.text))
+    ]
+    return marked.count(False) > marked.count(True)
+
+
+def _way_on_a_card(there: Iterable[printed.Amount], text: str, minus_is_back: bool) -> Way | None:
+    """What the marks say. None: nothing, and the words have to."""
+    there = list(there)
     if cardwords.pays(text) or cardwords.gives_back(text):
+        return "in"
+    if minus_is_back and any(one.way == "out" and not one.letter for one in there):
         return "in"
     return next((one.way for one in there if one.letter or one.way == "in"), None)
 

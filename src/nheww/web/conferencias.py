@@ -19,7 +19,6 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .. import banks, conferencias, metas, paying, reading, undoing, yields
-from ..cartoes import Cartoes
 from ..contas import Conta, Contas
 from ..engine import NotClear
 from ..extrato import last_four
@@ -116,6 +115,7 @@ def _asks(one: Question) -> dict[str, Any]:
         "said": one.said,
         "bank": one.doubts[0].text,
         "count": len(one.doubts),
+        "fatura": one.doubts[0].conta < 0,
         "answers": [AnswerOffered(code=each.code, label=each.label) for each in one.options],
         "more": [AnswerOffered(code=each.code, label=each.label) for each in one.more],
         "more_called": one.more_called,
@@ -128,7 +128,6 @@ def _came_to(waits: list[int]) -> str | None:
 
 def conferencia_shown(store: Store, one: conferencias.Conferencia) -> ConferenciaShown:
     now = Asking(store).now(one.id) if one.step in ("comparing", "asking") else None
-    cartoes = Cartoes(store)
     waits = one.waits
     return ConferenciaShown(
         id=one.id,
@@ -139,7 +138,7 @@ def conferencia_shown(store: Store, one: conferencias.Conferencia) -> Conferenci
             ExtratoShown(
                 id=each.id,
                 conta=each.name,
-                fatura=_fatura(cartoes, each),
+                fatura=_fatura(each),
                 first=str(each.first),
                 last=str(each.last),
                 count=each.count,
@@ -187,7 +186,7 @@ def conferencia_shown(store: Store, one: conferencias.Conferencia) -> Conferenci
         asks_number=now[1] if now else 0,
         asks_of=now[2] if now else 0,
         missing=[
-            MissingFatura(cartao=each.cartao, name=each.name, month=each.month)
+            MissingFatura(cartao=each.cartao, name=each.name, month=each.month, due=str(each.due))
             for each in (paying.missing(store, one.id) if one.undone_at is None else [])
         ],
     )
@@ -198,15 +197,15 @@ def _way(one: conferencias.OfConta) -> int:
     return -1 if one.fatura else 1
 
 
-def _fatura(cartoes: Cartoes, one: conferencias.OfConta) -> SentFatura | None:
+def _fatura(one: conferencias.OfConta) -> SentFatura | None:
     if one.fatura is None:
         return None
-    cartao, its = cartoes.ever(-one.conta), one.fatura
+    its = one.fatura
     return SentFatura(
-        cartao=cartao.id,
+        cartao=-one.conta,
         month=its.month,
         open=its.open,
-        due=str(its.due or cartao.due_day(its.month)),
+        due=str(its.due),
         total=None if its.total is None else fmt_cents(its.total),
         unknown=list(its.unknown),
     )
@@ -266,6 +265,7 @@ def routes(
                         way="in" if one.cents > 0 else "out",
                         text=one.text,
                         conta=names[one.conta],
+                        fatura=one.conta < 0,
                         digits=one.digits,
                         parcela="/".join(map(str, one.parcela)) if one.parcela else None,
                         entry=shown[one.entry] if one.entry else None,

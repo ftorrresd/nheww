@@ -29,8 +29,15 @@ def pays(text: str) -> bool:
     return _PAYS.fullmatch(said) is not None and re.search(rf"\b({_BACK})\b", said) is None
 
 
+# A discount on what the bank charges for itself is no purchase that comes back, and nobody calls it an estorno.
+_DISCOUNT = r"desc(onto)?s?( automatico| autom)?( da| de| do| na| no| em)?"
+
+
 def gives_back(text: str) -> bool:
-    return re.search(rf"\b({_BACK})\b", _said(text)) is not None
+    said = _said(text)
+    return re.search(rf"\b({_BACK})\b", said) is not None or (
+        re.match(rf"{_DISCOUNT} ", said) is not None and fee(text) is not None
+    )
 
 
 # What was left of the fatura before this one, on a line like the others.
@@ -44,18 +51,19 @@ def left_before(text: str) -> bool:
     return _BEFORE.fullmatch(_said(text)) is not None
 
 
+_ANUIDADE = r"(anuidade|anuid|anud)"
 _FEES = (
     ("IOF", r"(repasse (de|do) )?i ?o ?f\b"),
     ("Juros do cartão", r"juros\b"),
     ("Multa por atraso", r"multa\b"),
-    ("Anuidade do cartão", r"anuidade\b"),
+    ("Anuidade do cartão", rf"{_ANUIDADE}\b"),
     ("Encargos do cartão", r"(encargos?|mora)\b"),
 )
 
 
 def fee(text: str) -> str | None:
     """What the bank charges for itself, as people call it. A shop may have the word in its name, but not in front."""
-    said = re.sub(rf"^(({_BACK})( de| do| da)? )+", "", _said(text))
+    said = re.sub(rf"^((({_BACK})( de| do| da)?|{_DISCOUNT}) )+", "", _said(text))
     return next((name for name, pattern in _FEES if re.match(pattern, said)), None)
 
 
@@ -66,9 +74,9 @@ _BARE = re.compile(r"(?<![\d/.,])(\d{1,2})/(\d{1,2})(?![\d/])")
 
 
 def parcela(text: str, days: Sequence[tuple[int, int]] = ()) -> tuple[int, int] | None:
-    """(3, 10) of "LOJA AZUL 03/10". `days`: the ones it may name, as (5, 11), when nothing but "05/11" is there. The yearly fee, which banks
-    divide too, is charged month by month: it is none."""
-    if re.search(r"\b(anuidade|mensalidade)\b", _said(text)):
+    """(3, 10) of "LOJA AZUL 03/10". `days`: the ones it may name, as (5, 11), when nothing but "05/11" is there. What the bank charges for itself is none: the yearly
+    fee is divided too, and is charged month by month."""
+    if fee(text) is not None or re.search(rf"\b({_ANUIDADE}|mensalidade)\b", _said(text)):
         return None
     found = _NAMED.search(text) or next(
         (
@@ -118,6 +126,16 @@ def is_heading(line: str) -> bool:
     return re.match(r"(sub)?total\b", _said(line)) is None and not (
         printed.begins_with_day(line) and printed.amounts(line)
     )
+
+
+_EXCHANGE = re.compile(
+    r"(cotacao|conversao|taxa de cambio)\b.*|(us|usd|eur|gbp) [\d ]+|(us|usd|eur|gbp|brl)?[\d ]*(dolar(es)?( americanos?| dos eua)?|euros?|libras?|usd|eur|gbp|brl)( [\d ]+| r| brl| us| usd)*"
+)
+
+
+def about_the_exchange(line: str) -> bool:
+    """A line under a purchase abroad, with what it cost there or the rate: it names nobody."""
+    return _EXCHANGE.fullmatch(_said(line)) is not None
 
 
 _OPEN = re.compile(

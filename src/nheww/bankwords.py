@@ -115,7 +115,7 @@ def method(text: str) -> str | None:
 
 _APART: tuple[tuple[Apart, str], ...] = (
     ("yield", r"rendimentos?|rend pago|rentab\w*|rent inv|correcao poupanca|juros (sobre|de) (saldo|poupanca)|credito de juros"),
-    ("fatura", r"(pagamento|pagto|pgto|pag|debito|deb)\b.*\bfatura|fatura (de |do )?cartao|gastos cartao de credito|pagamento (de )?cartao( de)? credito|picpay card"),
+    ("fatura", r"(pagamento|pagto|pgto|pag|debito|deb)\b.*\bfatura|fatura (de |do )?cartao|gastos cartao de credito|(pagamento|pagto|pgto|pag) (de |do )?(cartao|cart)( de)? credito|picpay card"),
     ("invested", r"aplicac(ao|oes)|aplic|resgates?|resg|(dinheiro|valor) (guardado|reservado|retirado|resgatado)|(rdb|cdb|lci|lca|tesouro direto)|rende facil|contamax|invest facil"),
     ("cash", r"saques?|saq|(deposito|dep) (em )?(dinheiro|especie)"),
     ("ours", r"mobilepag tit|mesma titularidade|transf mma titularidade|entre contas( proprias)?"),

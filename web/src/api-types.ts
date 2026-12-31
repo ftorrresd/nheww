@@ -191,6 +191,7 @@ export interface ConferenciaAsks {
   said: string;
   bank: string;
   count: number;
+  fatura: boolean;
   answers: Array<AnswerOffered>;
   more: Array<AnswerOffered>;
   more_called: string;
@@ -214,6 +215,7 @@ export interface ConferenciaQuestion {
   said: string;
   bank: string;
   count: number;
+  fatura: boolean;
   answers: Array<AnswerOffered>;
   more: Array<AnswerOffered>;
   more_called: string;
@@ -749,6 +751,7 @@ export interface MissingFatura {
   cartao: number;
   name: string;
   month: string;
+  due: string;
 }
 
 export interface MonthShown {
@@ -769,6 +772,7 @@ export interface MovimentoShown {
   way: "in" | "out";
   text: string;
   conta: string;
+  fatura: boolean;
   digits: string | null;
   parcela: string | null;
   entry: Entry | null;

@@ -91,6 +91,62 @@ function paidOf(one: FaturaShown): string {
   return `Já foram pagos R$ ${one.paid}. Faltam R$ ${one.left}.`;
 }
 
+/** Where its figures come from. */
+function Source({ one }: { one: FaturaShown }) {
+  const { sent, state } = one;
+  if (!sent) {
+    return (
+      <p class="note">
+        Calculada pelo que está registrado.{state === "closed" && " Mande a fatura do banco na conversa para eu conferir."}
+      </p>
+    );
+  }
+  const { open, checked, waits, waits_amount, parcelas, parcelas_amount, says_total } = sent;
+  const how = open
+    ? "Uma parcial desta fatura já foi conferida. O total é calculado pelo que está registrado."
+    : `${checked ? "Conferida com a fatura do banco." : "Total da fatura do banco, que ainda está em conferência."}${says_total ? "" : " O arquivo não diz o total, e este é a soma das compras."}`;
+  return (
+    <>
+      <p class="note">
+        {open && !checked ? "Uma parcial desta fatura está em conferência. O total é calculado pelo que está registrado." : how}{" "}
+        <a class="link" href={`#/painel/conferencia/${sent.conferencia}`}>
+          Ver a conferência
+        </a>
+      </p>
+      {waits > 0 && (
+        <p class="note">
+          {inOnePiece(
+            waits === 1 ? `1 movimentação espera uma resposta, R$ ${waits_amount}.` : `${waits.toLocaleString("pt-BR")} movimentações esperam uma resposta, R$ ${waits_amount} ao todo.`,
+          )}
+        </p>
+      )}
+      {parcelas > 0 && (
+        <p class="note">
+          {inOnePiece(
+            parcelas === 1 ? `1 parcela não tem lançamento, R$ ${parcelas_amount}.` : `${parcelas.toLocaleString("pt-BR")} parcelas não têm lançamento, R$ ${parcelas_amount} ao todo.`,
+          )}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** What people told, and the bank does not have on this one. */
+function NotThere({ seen: { entries, not_there }, today }: { seen: FaturaBehind; today: string }) {
+  const those = entries.filter(({ number }) => not_there.includes(number));
+  if (!those.length) return null;
+  return (
+    <div class="not-there">
+      <p class="note">{those.length === 1 ? "Este lançamento não está na fatura do banco:" : "Estes lançamentos não estão na fatura do banco:"}</p>
+      <ul class="note">
+        {those.map(({ number, counterparty, amount, date }) => (
+          <li key={number}>{inOnePiece(`${counterparty}, R$ ${amount}, ${dayName(date, today)}`)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** What it comes to; when more came back in estornos than was bought, the bank owes it. */
 const Total = ({ amount }: { amount: string }) => (
   <>
@@ -166,6 +222,7 @@ export function CartaoIn({ panel, one, today, digits, onEdit }: CartaoInProps) {
         </button>
       </div>
       {digits && one.digits.length > 0 && <p class="note">{digitsSaid(one.digits)}</p>}
+      {digits && one.checked_until && <p class="note">Conferido até {short(one.checked_until)}</p>}
       <ul aria-label={`Faturas do cartão ${one.name}`}>
         {one.faturas.map((each) => (
           <li key={each.month}>
@@ -219,6 +276,7 @@ function FaturaLink({ cartao, one, today }: { cartao: number; one: FaturaShown; 
       <span class="about">
         {inShort(one, today)}. {entries ? `${howMany(entries, "lançamento").replace(" ", "\u00a0")}.` : "Sem\u00a0lançamentos."}{" "}
         {inOnePiece(paidOf(one))}
+        {one.sent?.checked && !one.sent.open && " Conferida."}
       </span>
     </a>
   );
@@ -268,6 +326,8 @@ export function FaturaPage({ panel, onEdit }: { panel: Panel; onEdit: (what: Edi
       <p class="note">
         Compras de {dayName(one.first, today)} a {dayName(one.last, today)}.
       </p>
+      <Source one={one} />
+      <NotThere seen={seen.fatura} today={today} />
       {panel.chat.connected && <Problem of={list} />}
       {seen.count === 0 && <p class="nothing">Nenhum lançamento nesta fatura.</p>}
       <Lines {...{ panel, seen, onEdit }} />

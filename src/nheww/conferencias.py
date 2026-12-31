@@ -35,7 +35,6 @@ from .comparing import off
 from .db import Database
 from .extrato import Extrato
 from .formats import FORMATS
-from .previstos import MONTHS
 
 if TYPE_CHECKING:
     from .store import Store
@@ -101,7 +100,7 @@ class OfFatura:
     month: str
     open: bool
     closes: date | None
-    due: date | None
+    due: date
     total: int | None  # None: the file does not say it
     unknown: tuple[str, ...]  # the last digits on it that nobody registered
 
@@ -531,11 +530,6 @@ def _asks(row: Row, there: Collection[int]) -> AsksOfFile | None:
     return "conta" if which else "new_conta"
 
 
-def in_month(month: str) -> str:
-    """ "dezembro", of "2026-12"."""
-    return MONTHS[int(month[5:]) - 1]
-
-
 def file_name(row: Row) -> str:
     """Of an attachment, or a reading with it: "extrato.csv", or "a foto" when nobody gave it a name."""
     return row["name"] or (FORMATS[row["format"]].the if row["format"] else "a foto")
@@ -566,7 +560,7 @@ def _in_words(one: Conferencia) -> str:
         files = "o arquivo" if still <= 1 else f"{still} arquivos"
         return html.escape(f"Conferência de extratos: {undone or f'lendo {files}.'}", quote=False)
     of = "; ".join(
-        f"{each.name}, fatura de {in_month(each.fatura.month)}"
+        f"{each.name}, fatura que vence em {each.fatura.due:%d/%m}"
         if each.fatura
         else f"{each.name}, de {each.first:%d/%m} a {each.last:%d/%m}"
         for each in one.extratos

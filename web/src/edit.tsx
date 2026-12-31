@@ -176,12 +176,15 @@ const blank = ({ today, now }: Choices, me: number): EntryDetail => ({
   today,
   together: 1,
   bank: null,
+  refund_of: null,
+  refunds: [],
 });
 
 function unfinished(offer: Choices, me: number, { doubt, way, amount, date }: Completing): EntryDetail {
   const empty = blank(offer, me);
   const { kind, method, counterparty } = doubt;
   const entry = { ...empty.entry, kind, amount, date, counterparty: counterparty ?? "" };
+  if (doubt.cartao) return { ...empty, entry, method_code: method, cartao_id: doubt.cartao, time: null };
   const side = kind === "transfer" && way === "in" ? { to_conta_id: doubt.conta } : { conta_id: doubt.conta };
   return { ...empty, ...side, entry, method_code: method, time: null };
 }
@@ -311,6 +314,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
     const sides = contasOf(all, detail, typed);
     if (!theBanks) return { ...all, ...sides };
     // One side is the conta of the extrato. The other is another one.
+    if (theBanks.doubt.cartao) return { ...all, conta: "", to_conta: "", cartao: String(theBanks.doubt.cartao) };
     const its = String(theBanks.doubt.conta);
     if (all.kind !== "transfer") return { ...all, conta: its, to_conta: "" };
     const other = (id: string) => (id === its ? "" : id);
@@ -329,7 +333,10 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
 
   const theBanks = adding?.completing;
   const [ofAll, setOfAll] = useState(true); // the same of all that the question is about
-  const kinds = theBanks ? KINDS.filter(([kind]) => kind === "transfer" || (kind === "expense") === (theBanks.way === "out")) : KINDS;
+  const onFatura = !!theBanks?.doubt.cartao;
+  const kinds = onFatura
+    ? KINDS.filter(([kind]) => kind === (theBanks!.way === "out" ? "expense" : "refund"))
+    : theBanks ? KINDS.filter(([kind]) => kind === "transfer" || (kind === "expense") === (theBanks.way === "out")) : KINDS;
   const [is, was] = [values(base), values(begun)];
   const { bank } = base;
   const value = filled(base);
@@ -339,11 +346,11 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
   // Which cartão: of what is by credit card, and of a transfer that pays a fatura. The only one there is
   // is the one, of what was not by credit card until now.
   const cards = cartaoChoices(offer.cartoes, base);
-  const hasCartao = onCartao(kind, value.method) && cards.length > 0;
+  const hasCartao = onCartao(kind, value.method) && cards.length > 0 && !onFatura;
   const fresh = kind !== "transfer" && cardOf(value) !== cardOf(is);
   const from = contaChoices(offer, base.conta_id, base.conta);
   const to = contaChoices(offer, base.to_conta_id, base.to_conta);
-  const theirs = theBanks && (kind === "transfer" && theBanks.way === "in" ? "to_conta" : "conta");
+  const theirs = theBanks && !onFatura && (kind === "transfer" && theBanks.way === "in" ? "to_conta" : "conta");
   const has = {
     conta: theirs !== "conta" && (from.length > 0 || to.length > 0) && hasConta({ kind, method: value.method }),
     to_conta: theirs !== "to_conta" && (from.length > 0 || to.length > 0) && hasTo({ kind, cartao: value.cartao }),
@@ -583,7 +590,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
         <p class="the-banks">
           <b>R$&nbsp;{theBanks.amount}</b> {theBanks.way === "in" ? "entrou" : "saiu"} em {fullDay(theBanks.date)}
           <br />
-          <span class="note">No extrato: {theBanks.text || "sem descrição"}</span>
+          <span class="note">{onFatura ? "Na fatura" : "No extrato"}: {theBanks.text || "sem descrição"}</span>
         </p>
       ) : (
       <Labelled
@@ -618,7 +625,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
           </div>
         </fieldset>
       )}
-      {!base.kind_stays && (
+      {!base.kind_stays && !onFatura && (
         <Labelled {...field("kind", "Tipo")} group>
           {() => <Chips name="kind" value={kind} options={kinds} onChoose={type("kind")} />}
         </Labelled>
@@ -668,7 +675,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
           </>
         )}
       </Labelled>
-      <Labelled {...field("method", "Pagamento")} group>
+      {!onFatura && <Labelled {...field("method", "Pagamento")} group>
         {() => (
           <Chips
             name="method"
@@ -681,7 +688,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
             onChoose={type("method")}
           />
         )}
-      </Labelled>
+      </Labelled>}
       {hasCartao && (
         <Labelled {...field("cartao", kind === "transfer" ? "Paga a fatura de qual cartão? (opcional)" : "Cartão")} group>
           {() => (
@@ -762,12 +769,14 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       </Labelled>
       {/* What says when it was stands side by side where there is room. */}
       <div class="when-it-was">
+        {!onFatura && (
         <Labelled
           {...field("date", inParts && whole ? firstDay(base) : remaining ? "Data da próxima parcela" : "Data")}
           note={bank && dateNote(bank, is.date, said("date", { ...is, date: bank.date }, offer))}
         >
           {(more) => <input {...more} {...input("date")} type="date" required />}
         </Labelled>
+        )}
         <Labelled {...field("time", "Hora (opcional)")}>
           {(more) => <input {...more} {...input("time")} type="time" />}
         </Labelled>
