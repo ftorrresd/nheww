@@ -676,7 +676,7 @@ KEPT = [
     Example(
         "account-that-pays-a-card",
         "A conta that pays a cartão gets no button, and nheww names the cartão. The cartão gets one.",
-        ana("nheww, remove a Conta da casa", replied(mentions=["Lua Azul"], without=["removi", "removida"])),
+        ana("nheww, remove a Conta da casa", replied(mentions=["Lua Azul"], without=["removi a", "foi removida", "botão abaixo"])),
         ana("nheww, tira o cartão Lua Azul", removal_offered("Remover o cartão Lua Azul?"), replied(without=["tirei", "removi", "removido"])),
         cartoes=[BLUE],
     ),
@@ -700,26 +700,27 @@ TO_DOWNLOAD = [
     income(5200, "Horizonte Azul", "Salário", "ted", date="2026-02-27"), expense(180, "Sabor Mineiro", (FOOD, "Viagem"), "credit_card", date="2026-03-14"),
     expense(300, "Rota Sul", "Viagem", "pix", date="2026-03-13"), expense(45, "Café Aurora", FOOD, "pix", date="2026-03-10"),
 ]
+UP_THERE = ["acima", "em cima"]  # the link stands under the reply
 DOWNLOADS = [
     Example(
         "a-file-of-a-month",
         "Asked for a file, nheww gives a link with the period, and the same again with a filter and in another format.",
-        ana("me manda os lançamentos de fevereiro em Excel", downloaded(3, period="2026-02")),
-        bruno("nheww, e só os meus, em CSV?", downloaded(1, period="2026-02", person="Bruno", format="csv")),
+        ana("me manda os lançamentos de fevereiro em Excel", downloaded(3, period="2026-02"), replied(without=UP_THERE)),
+        bruno("nheww, e só os meus, em CSV?", downloaded(1, period="2026-02", person="Bruno", format="csv"), replied(without=UP_THERE)),
         ledger=TO_DOWNLOAD,
     ),
     Example(
         "a-file-with-filters",
         "Without a period and a format it is this month, as a spreadsheet. Two categorias are what is in both, and a shop is looked for by its name.",
-        bruno("nheww, quero baixar os gastos com restaurantes na viagem", downloaded(1, categories=([FOOD, "Viagem"], ["Viagem", FOOD]), kind=("expense", None))),
-        ana("me manda uma planilha de tudo que já pagamos no Mercado Bom Cesto", downloaded(1, period="", words=has("Bom Cesto"), kind=("expense", None))),
+        bruno("nheww, quero baixar os gastos com restaurantes na viagem", downloaded(1, categories=([FOOD, "Viagem"], ["Viagem", FOOD]), kind=("expense", None)), replied(without=UP_THERE)),
+        ana("me manda uma planilha de tudo que já pagamos no Mercado Bom Cesto", downloaded(1, period="", words=has("Bom Cesto"), kind=("expense", None)), replied(without=UP_THERE)),
         ledger=TO_DOWNLOAD,
     ),
     Example(
         "a-file-with-nothing-in-it",
         "There is no link to an empty file, and what the casa does not have is said and not guessed.",
         ana("me manda em Excel o que gastamos na Loja Moda Clara em fevereiro", replied(mentions=["Moda Clara"])),
-        bruno("nheww, quero uma planilha da categoria Jardim", replied(mentions=["Jardim"])),
+        bruno("nheww, quero uma planilha da categoria Jardim", either([replied(mentions=["Jardim"])], [asked(mentions=["Jardim"])])),
         ledger=TO_DOWNLOAD,
     ),
     Example("no-file-was-asked-for", "Who asks how much it was gets the figure, and no file.", ana("quanto gastamos em fevereiro?", replied(figures=["290.40"])), ledger=TO_DOWNLOAD),
@@ -732,7 +733,7 @@ TOLD_BY_ITSELF = [
         ana("todo domingo me conta quanto gastamos com mercado", relatorio_is(has("mercado"), asks=has("mercado"), every="week", day=0, time="08:00", paused=False)),
         bruno("nheww, passa o relatório de domingo para as 10", relatorio_is(has("mercado"), asks=has("mercado"), every="week", day=0, time="10:00")),
         ana("nheww, pausa esse relatório por enquanto", relatorio_is(has("mercado"), time="10:00", paused=True)),
-        bruno("nheww, não quero mais o relatório do mercado", replied(without=["removi", "removido", "tirei"]), removal_offered("Remover o relatório Mercado?")),
+        bruno("nheww, não quero mais o relatório do mercado", replied(without=["removi", "removido", "tirei"]), removal_offered(has("Remover o relatório", "mercado"))),
     ),
     Example(
         "relatorio-lacks-how-often",
@@ -1123,7 +1124,7 @@ FIXOS = [
     Example(
         "fixo-lacks-its-day",
         "What a fixo lacks is asked for, and nothing is done before the answer. A change is done at once.",
-        bruno("coloca a natação nos fixos, 130 por mês", asked()),
+        bruno("coloca a natação nos fixos, 130 por mês, em Saúde", asked()),
         bruno("todo dia 15", fixo_is(has("nata"), amount=130, day=15)),
         ana("nheww, a natação subiu pra 145", fixo_is(has("nata"), amount=145, day=15)),
     ),

@@ -41,12 +41,18 @@ _WEEKEND = re.compile(r"\bfi(m|ns) de semana\b")
 _SOME_HOUR = re.compile(
     r"\b(manha|tarde|noite|meio[ -]dia|meia[ -]noite|almoco|jantar|acord\w*|cedo|antes|depois)\b"
 )
-# "Todo domingo", "todas as noites", "cada mês", "aos sábados", "diário", "um relatório".
+# "Todo domingo", "todas as noites", "cada mês", "aos sábados", "diário".
 _AGAIN = re.compile(
     r"\btod[oa]s?\s+(?:[oa]s\s+)?(?:santo\s+|santa\s+)?"
     rf"(?:dias?|manhas?|tardes?|noites?|semanas?|mes|meses|fi(?:m|ns)|finais|comeco|inicio|primeir\w+|ultim\w+|\d+|{_ANY_WEEKDAY})\b"
     rf"|\bcada\b|\bsempre\b|\bvez(?:es)? (?:por|ao|na|no)\b|\b(?:{_ANY_WEEKDAY})s\b"
-    r"|\b(?:diari|semana[li]|mensa[li])\w*|\brelatorios?\b"
+    r"|\b(?:diari|semana[li]|mensa[li])\w*"
+)
+# With the word "relatório", or as the answer to how often it comes, less than that says it: "de sexta", "no fim do mês", "por semana".
+_OFTEN = re.compile(
+    rf"\b(?:{_ANY_WEEKDAY})\b|\bdia \d|\bpor (?:dia|semana|mes)\b|\b(?:fim|final|comeco|inicio) d[eo] mes\b"
+    r"|^\W*(?:n?[oa] |por )?(?:dia|semana|mes)\W*$",
+    re.MULTILINE,
 )
 
 
@@ -121,7 +127,11 @@ class Words:
 
     def again(self) -> bool:
         """Did somebody ask for something that comes again and again?"""
-        return bool(_AGAIN.search(self._said))
+        return "relatorio" in self._said or bool(_AGAIN.search(self._said))
+
+    def often(self) -> bool:
+        """And did somebody say how often?"""
+        return bool(_AGAIN.search(self._said) or _OFTEN.search(self._said))
 
     def has(self, name: str) -> bool:
         words = re.findall(r"[^\W_]+", normalize(name))

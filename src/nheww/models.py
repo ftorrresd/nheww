@@ -175,8 +175,14 @@ class OutRemoval:
 
     of: Opens
     said: str  # "Remover a cota de Restaurantes?"
-    # False: it opens the form as it is, for what is written only there.
-    removing: bool = True
+
+
+@dataclass
+class OutForm:
+    """The line that opens the form of it, for what people write only there. It confirms nothing."""
+
+    of: Opens
+    said: str
 
 
 @dataclass
@@ -187,7 +193,9 @@ class OutDownload:
     said: str  # what is in it, in words
 
 
-OutItem = OutQuestion | OutFile | OutExclusion | OutMerge | OutFixo | OutRemoval | OutDownload
+OutItem = (
+    OutQuestion | OutFile | OutExclusion | OutMerge | OutFixo | OutRemoval | OutForm | OutDownload
+)
 
 
 # --- what was saved, as people are told of it ---------------------------------------------------

@@ -80,6 +80,7 @@ from .models import (
     OutExclusion,
     OutFile,
     OutFixo,
+    OutForm,
     OutItem,
     OutMerge,
     OutQuestion,
@@ -206,7 +207,7 @@ class _Divided(Args):
         ge=1,
         le=MOST,
         description="Only for a purchase that was already being paid: how many are still to come "
-        '(4 for "faltam 4 de 10", with installments 10). Only those are recorded, the next one on '
+        '(3 for "restam 3 de 12", with installments 12). Only those are recorded, the next one on '
         "`date`.",
     )
     purchase_date: dt.date | None = Field(
@@ -325,7 +326,7 @@ saved) when there is an equal one."""
         None,
         max_length=MAX_COUNTERPARTY,
         description='Which of the accounts listed under "# Accounts" the money left, or reached when it came in, '
-        'only when they say it or a file shows it, in their words: its name, its bank or whose it is ("Banco Lua", '
+        'only when they say it or a file shows it, in their words: its name, its bank or whose it is ("Banco Norte", '
         '"conta do Bruno"). "other" = they named one that is not listed. Empty = nobody said, which is no reason '
         "to ask. A purchase by credit card has none.",
     )
@@ -702,7 +703,7 @@ class SaveCategory(Args):
 
 class SaveCota(Args):
     """Sets a cota, the most they mean to spend in a month on some categories, or changes one. One that joins other \
-cotas has a name and a limit of its own. Only when somebody asks for it."""
+cotas has a name and a limit of its own, which nobody is asked for: left out, it is the sum of theirs. Only when somebody asks for it."""
 
     cota: str | None = Field(
         None, description="The one to change: its name or a category in it. Empty = a new one."
@@ -1803,7 +1804,7 @@ class Toolbox:
             raise StoreError(
                 f"Nothing was done: the new message does not say that it is about P{number}. If it "
                 "may be, ask with ask_question which entry they mean, with the entries as options "
-                '("Ronalda, R$ 150,00"). If it answers what they had just asked each other, it is not for '
+                '("Marlene, R$ 150,00"). If it answers what they had just asked each other, it is not for '
                 "you: call stay_quiet."
             )
         return pending
@@ -2800,8 +2801,8 @@ class Toolbox:
             "ok": True,
             "entries": count,
             "shown": said,
-            "your_reply": '"-": the chat has what is in `shown`, with the link under it. Write only what '
-            "else they asked for, and no address.",
+            "your_reply": '"-": under your reply the chat has what is in `shown`, with the link. Write only what '
+            "else they asked for, and nothing of the link.",
         }
 
     async def _set_lines_aside(self, a: SetLinesAside) -> dict:
@@ -3262,10 +3263,12 @@ class Toolbox:
             "your_reply": "Only this: 'É só confirmar no botão abaixo, Ana.'",
         }
 
-    def _put(self, offer: OutFixo | OutMerge | OutRemoval) -> None:
-        """A button under the reply, once."""
+    def _put(self, offer: OutFixo | OutMerge | OutRemoval | OutForm) -> None:
+        """A button or a form under the reply, once."""
         offers = [
-            item for item in self.run.outbox if isinstance(item, OutFixo | OutMerge | OutRemoval)
+            item
+            for item in self.run.outbox
+            if isinstance(item, OutFixo | OutMerge | OutRemoval | OutForm)
         ]
         if offer not in offers:
             if len(offers) == MAX_OFFERS:
@@ -3422,7 +3425,7 @@ class Toolbox:
             cartao = self._cartao_named(a.change)
             of = Opens("cartao", cartao.id)
             said = f"Os finais você escreve no formulário do {called('cartão', cartao.name)}."
-        self._put(OutRemoval(of, f"{said} Toque em Editar.", removing=False))
+        self._put(OutForm(of, f"{said} Toque em Editar."))
         return {
             "ok": True,
             "status": "Nothing was changed. A line in the chat says that it is done in the form, and opens it.",
@@ -3726,7 +3729,8 @@ class Toolbox:
         )
 
     def _create_relatorio(self, a: SaveRelatorio) -> dict:
-        if not self._words().again():
+        words = self._words()
+        if not words.again():
             raise StoreError(
                 "Nothing was done: nobody asked to be told something again and again. If they ask for it now, answer. "
                 "If they may mean a relatorio, ask with ask_question how often."
@@ -3736,7 +3740,7 @@ class Toolbox:
                 what
                 for what, value in (
                     ("what it is to tell", a.text),
-                    ("how often (every day, week or month)", a.every),
+                    ("how often (every day, week or month)", a.every if words.often() else None),
                     ("its name (which you choose)", a.name),
                 )
                 if not value

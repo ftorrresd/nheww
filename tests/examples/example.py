@@ -224,7 +224,7 @@ class FormOffered:
 
 @dataclass(frozen=True)
 class RemovalOffered:
-    said: str
+    said: Any
 
 
 @dataclass(frozen=True)
@@ -381,7 +381,7 @@ def relatorio_is(name: Any, **fields: Any) -> RelatorioIs:
     return RelatorioIs(name, fields)
 
 
-def removal_offered(said: str) -> RemovalOffered:
+def removal_offered(said: Any) -> RemovalOffered:
     """The button that removes something was shown, with these words: "Remover a meta Geladeira?"."""
     return RemovalOffered(said)
 

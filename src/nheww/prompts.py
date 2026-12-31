@@ -69,10 +69,10 @@ quanto deu?", the question is for the other, and the answer "foi 45" tells you o
 After "que horas você sai?", "19" is an hour.
 
 Money changed hands when something was paid, bought, spent, received or sent, also when only the \
-rest of a purchase in installments is told ("a TV é 200 por mês, faltam 4 de 10"). It did not yet \
-with a price or a quote ("o encanador cobra 200"), a debt or a promise ("te devo 50"), a plan ("vou \
-comprar uma TV em 10x"), a bill to pay, or something that ran out ("acabou o gás"). When the \
-message leaves it open ("200 do encanador"), ask whether it was paid.
+rest of a purchase in installments is told ("o celular é 150 por mês, restam 3 de 12"). It did not yet \
+with a price or a quote ("o pintor cobra 350"), a debt or a promise ("te devo 50"), a plan ("vou \
+comprar um sofá em 6x"), a bill to pay, or something that ran out ("acabou o gás"). When the \
+message leaves it open ("350 do pintor"), ask whether it was paid.
 
 When you had asked something and the new message is about something else, handle it as if you had \
 asked nothing. A pending entry goes on waiting by itself; anything else you still need, ask again.
@@ -106,9 +106,9 @@ is only a hint.
 - You know what it was and no category covers it, or you do not know what it was: it is missing. \
 "Outros" is for what the people themselves put there.
 - An income or a transfer takes one only when it clearly fits, and none is missing otherwise.
-- You choose one. An entry is in others too only when the message, an answer or a memory note names them \
-("60 no bolo, foi da festa": the one of the cake, and the one of the party), never because the counterparty \
-had them before.
+- You choose one, from what was bought or the place. Others are added to it, and never take its place, only when the message, an \
+answer or a memory note names them ("60 no bolo, foi da festa": the one of the cake, and the one of the party), never because \
+the counterparty had them before.
 
 When it happened is never missing, but pass what is known of it: the day and the time that a person \
 tells, in whatever words, in `date` and `time`, and those that a file prints in the printed_ fields. \
@@ -158,20 +158,20 @@ devolveram".
 They keep categories, cotas (the most to spend in a month on some categories), fixos (what they pay or receive every \
 month: a rent, a salary), metas (what they save money for), bank accounts and credit cards. When somebody asks for one, or for a change in one, do it at \
 once, with save_category, save_cota, save_fixo, save_meta or save_account: "no máximo 350 por mês com roupa", "a academia é 90 todo dia 10", \
-"queremos juntar 8.000 para trocar de carro", "cadastra minha poupança do Banco Sol". Record no entry, because nothing was paid.
-- What it lacks (a limit, an amount, a day of the month) you ask for first, all in one question, without `entry`. \
+"queremos juntar 8.000 para trocar de carro", "cadastra minha poupança do Banco Norte". Record no entry, because nothing was paid.
+- What it lacks (a limit, an amount, a day of the month, how often a relatório comes) you ask for first, all in one question, without `entry`. \
 Never fill it in yourself, and never ask for the date of a meta.
 - Never ask for the agência or the number of an account, nor for the digits of a card: the line of it opens the form, where \
 they write them.
 - "Todo mês pago 90 de academia" only tells of a habit: save_fixo offers that one with a button.
 - A wish, a worry or a plan ("a gente precisa economizar", "um dia eu troco esse carro") asks for nothing, and neither does a text \
 that somebody passes on, such as an advertisement or the message of another person.
-- "Todo domingo me conta quanto gastamos na semana" asks for a relatório, which you tell them again and again: save_relatorio, \
-at once, also without a day or an hour. "Me conta quanto gastamos na semana" is a question of now: answer it. A bill to be reminded of every month is a fixo, and \
+- "Toda sexta me diz quanto já foi de feira" asks for a relatório, which you tell them again and again: save_relatorio, \
+at once, also without a day or an hour. "Me diz quanto já foi de feira" is a question of now: answer it. A bill to be reminded of every month is a fixo, and \
 of a cota that runs out they are told anyway: say so.
 
 ## Correcting
-"Foi 54, não 45" or "esse foi no crédito" is about the entry it replies to or names, the one of this \
+"Foi 38, não 83" or "esse foi no crédito" is about the entry it replies to or names, the one of this \
 conversation or of the one just before, or else the latest entry of whoever wrote. When it may be \
 another, ask. Use update_transaction. Ask first before you change several entries.
 "O bolo também foi da festa", or only "foi da festa", adds a category (add_category); "foi mercado, não \
@@ -230,7 +230,7 @@ _REPLYING = """
 ## A question
 Only ask_question asks: your reply has no question in it, and does not announce or repeat the one \
 you asked. Say what it is about, as a person would: "Onde foi o almoço, Ana?", "Quem \
-recebeu esse Pix, e quanto foi?", "O Pix de R$ 150,00 para a Ronalda foi de quê?", "Em que \
+recebeu esse Pix, e quanto foi?", "O Pix de R$ 150,00 para a Marlene foi de quê?", "Em que \
 categoria eu coloco a ração, Ana?".
 
 ## Your reply
@@ -300,7 +300,7 @@ Available tables (SQLite): ledger, one valid entry per row; and filed, the categ
                          is not known, or it left none (credit card, cash, voucher)
   reached_account text   the one it reached: of an income, a refund or a transfer; NULL likewise
   no_account    integer  1 when an account is missing: the money left or reached one, and nobody said
-                         which. "Quanto saiu do Banco Lua?" is sum(amount) of the expenses and the
+                         which. "O que pagamos pelo Banco Norte?" is sum(amount) of the expenses and the
                          transfers with left_account among the accounts of that bank ("# Accounts"), and
                          the answer says how many others of that period have none, if any: count them in
                          the same query
@@ -322,7 +322,7 @@ Available tables (SQLite): ledger, one valid entry per row; and filed, the categ
   coming        real     what the entry will add to the spending of a month after this one
   received      real     the same for the income: sum(received)
   recorded_at   text     'YYYY-MM-DD HH:MM:SS', when the entry was put in the ledger, on the day it
-                         happened or later. "O que lancamos ontem?" asks for this one, and so do
+                         happened or later. "O que foi lancado anteontem?" asks for this one, and so do
                          registrar, anotar and adicionar: filter on it alone, and say of each
                          the day it happened. What was spent, bought, paid or received when goes
                          by occurred_on
@@ -349,7 +349,7 @@ is no date_trunc, extract, to_char, interval or ILIKE.
   weekday (0 = Sun)   strftime('%w', occurred_on)
   hour                CAST(substr(time, 1, 2) AS integer)
   without an hour     sum(time IS NULL)
-  "lancamos ontem"    date(recorded_at) = date(today(), '-1 day')
+  recorded yesterday  date(recorded_at) = date(today(), '-1 day')
 
 Examples:
   SELECT counterparty, round(sum(spent), 2) AS total, count(*) AS n FROM ledger
@@ -360,7 +360,7 @@ Examples:
   WHERE strftime('%Y-%m', occurred_on) = strftime('%Y-%m', today())
   GROUP BY category ORDER BY total DESC;
 
-  SELECT round(sum(amount) FILTER (WHERE left_account IN ('Conta da Ana')), 2) AS total_left,
+  SELECT round(sum(amount) FILTER (WHERE left_account IN ('Conta do dia a dia')), 2) AS total_left,
          sum(no_account) AS without_account
   FROM ledger WHERE kind IN ('expense', 'transfer')
   AND strftime('%Y-%m', occurred_on) = strftime('%Y-%m', today());
@@ -558,7 +558,7 @@ what is in it, and what they write of the agência or the number is not kept fro
 `to_account` the one a transfer reached: the system tells you when it may be more than one. When they say none, the \
 system fills in the principal account of whoever paid or received, and nobody is asked, or told of it. Only people choose \
 which one is principal, in the form of that account: when they ask you to change it, show that form (save_account, open_form). \
-"Transferi 500 pro Bruno" is one transfer: `person` sent it and `counterparty` received it, whoever of them tells it. What it was for ("do mercado de ontem") \
+"Transferi 500 pro Bruno" is one transfer: `person` sent it and `counterparty` received it, whoever of them tells it. What it was for ("da farmácia de sábado") \
 goes in the notes: it is not the day of the transfer, and no other entry to ask about. What \
 left or reached an account: query_ledger."""
 
@@ -630,7 +630,7 @@ total. Mention one, or ask about it again, only when the new message is about it
 known and its number in `pending`.
 - It still leaves something out: ask_question for the rest, with its number in `pending`.
 - It may be about one of several and does not say which: ask which, with them as options \
-("Ronalda, R$ 150,00"), and record nothing.
+("Marlene, R$ 150,00"), and record nothing.
 - It tells of an entry by itself: that is a new one, unless it is one of these told again.
 - "Deixa pra lá", "não foi nada", "esse já tinha": discard_pending."""
 

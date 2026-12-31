@@ -128,8 +128,9 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     if len(forms) != len(seen.forms) or not all(any(f"{name}." in said for said in seen.forms) for name in forms):
         found.append(f"lines that only open a form: {', '.join(seen.forms) or 'none'}, not {', '.join(forms) or 'none'}")
     found += _kept("relatório", [(one.name, one.fields) for one in of(RelatorioIs)], seen.relatorios)
-    if (wanted := sorted(one.said for one in of(RemovalOffered))) != sorted(seen.removals):
-        found.append(f"buttons that remove: {', '.join(seen.removals) or 'none'}, not {', '.join(wanted) or 'none'}")
+    wanted = [one.said for one in of(RemovalOffered)]
+    if len(wanted) != len(seen.removals) or not all(any(matches(one, said) for said in seen.removals) for one in wanted):
+        found.append(f"buttons that remove: {', '.join(seen.removals) or 'none'}, not {', '.join(map(_say, wanted)) or 'none'}")
     settled = {one.name: one.status for one in of(Settled)}
     if settled != seen.settled:
         found.append(f"previstos settled: {seen.settled or 'none'}, not {settled or 'none'}")

@@ -3,16 +3,21 @@ the real one, and never run here."""
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
+import re
 from decimal import Decimal
+from pathlib import Path
 
 import httpx2
 import pytest
 from openai import APIConnectionError, AuthenticationError
 
+import nheww
 from nheww.config import Settings
 from nheww.llm import OutOfCredits
+from nheww.text import normalize
 from tests.examples.__main__ import main
 from tests.examples.by_phone import Phones, Played
 from tests.examples.cases import EXAMPLES
@@ -791,3 +796,36 @@ async def test_the_examples_of_relatorios_hold_when_they_tell_what_they_should_a
     assert one["held"], (one["broken"], one["problems"])
     wrong = await attempt(settings, example, *[say("Foram R$ 1,00.")] * len(good))
     assert not wrong["held"] and wrong["broken"] is None
+
+
+# --- what the model is told -------------------------------------------------------------------------------
+
+
+def _told() -> list[str]:
+    """Every text in the modules that tell the model something, but for what only explains a function or the module."""
+    texts = []
+    for name in ("answering", "agent", "documents", "prompts", "reading", "recognising", "router", "tools"):
+        tree = ast.parse((Path(nheww.__file__).parent / f"{name}.py").read_text(encoding="utf-8"))
+        explained = {
+            id(node.body[0].value) for node in ast.walk(tree)
+            if isinstance(node, ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) and isinstance(node.body[0], ast.Expr)
+        }  # fmt: skip
+        texts += [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in explained]
+    return texts
+
+
+def _fours(text: str) -> set[str]:
+    words = re.findall(r"\w+", normalize(text))
+    return {" ".join(words[at : at + 4]) for at in range(len(words) - 3)}
+
+
+def test_nothing_that_the_examples_say_is_in_the_instructions():
+    """An example whose words the model has read already tries nothing."""
+    conversas = [example for example in EXAMPLES if isinstance(example, Example)]
+    said = {four: example.name for example in conversas for message in example.conversa for four in _fours(message.text)}
+    names = {conta.bank for example in conversas for conta in example.contas} | {entry.counterparty for example in conversas for entry in example.ledger}
+    names = {normalize(name) for name in names} - {"ana", "bruno"}
+    texts = _told()
+    assert len(said) > 500 and len(names) > 20 and len(texts) > 500
+    assert {(four, said[four]) for text in texts for four in _fours(text) & said.keys()} == set()
+    assert {name for name in names for text in texts if re.search(rf"\b{re.escape(name)}\b", normalize(text))} == set()
