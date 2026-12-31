@@ -1307,6 +1307,7 @@ export interface Search {
   period?: string;
   words?: string;
   kind?: "expense" | "income" | "transfer" | "refund" | null;
+  categories?: Array<string>;
   category?: string | null;
   person?: string | null;
   method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown" | null;

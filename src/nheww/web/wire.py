@@ -1270,6 +1270,9 @@ class Painel(Fresh):
     loose: int  # purchases by credit card that are of none of them, and so on no fatura
 
 
+Key = Annotated[str, StringConstraints(pattern=r"^(\d{1,15}|none)$")]
+
+
 class Search(Wire):
     """What of the full list is wanted, all of it at once. It travels in the body, because what
     people look for must not be in an address, which a server writes down."""
@@ -1277,8 +1280,10 @@ class Search(Wire):
     period: Annotated[str, StringConstraints(max_length=40)] = ""  # "": any day; "coming"
     words: Annotated[str, StringConstraints(max_length=200)] = ""
     kind: Literal["expense", "income", "transfer", "refund"] | None = None
-    category: Annotated[str, StringConstraints(pattern=r"^(\d{1,15}|none)$")] | None = None
-    person: Annotated[str, StringConstraints(pattern=r"^(\d{1,15}|none)$")] | None = None
+    # What has all of these. `category`: the only one that an app of before #95 knows.
+    categories: Annotated[list[Key], Field(max_length=20)] = []
+    category: Key | None = None
+    person: Key | None = None
     method: Method | None = None
     size: Annotated[int, Field(strict=True, ge=1, le=10_000)] = 100
 

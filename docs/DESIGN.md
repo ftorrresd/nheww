@@ -805,6 +805,8 @@ confirmed, with words to look for and five filters that combine: period, categor
   first, and the others under "Próximos meses", the nearest first. The total says how much of it is to come.
 - **Pending entries** are in no total. When one of them could be what is looked for (`Money.may_be`), the list says
   that it is missing, with a link to its line.
+- **Of two categorias, what has both** (#95). Each is in the address once more, `categoria=3&categoria=7`, and in the request
+  as a list. The page offers a second one after a first ("E também"); an address may have more, and each is shown.
 - **What is looked for is in the address**, `#/painel/tudo/lancamentos?texto=…&categoria=3`, so "back", a reload
   and a link find it again. A browser never sends what is after the "#"; the program is asked with a POST, whose
   body no log has. Changing a filter replaces the address, so "back" leaves the list.

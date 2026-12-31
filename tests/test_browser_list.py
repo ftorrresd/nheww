@@ -100,6 +100,45 @@ async def test_two_dates_and_a_categoria_that_is_gone(december, new_page):
     await expect(amounts(page)).to_have_count(1)
 
 
+async def test_two_categorias_show_what_has_both_and_the_address_keeps_them(december, new_page):
+    for amount, names in (("80", ["Restaurantes", "Mercado"]), ("9", ["Restaurantes", "Energia"])):
+        await december.store.update_transaction(await entry(december, amount), {"categories": names})
+    page = await new_page(**PHONE)
+    await to_the_list(page)
+    await page.get_by_role("button", name="Filtros").click()
+    first, second = page.get_by_label("Categoria"), page.get_by_label("E também")
+    await expect(second).to_have_count(0)
+    await first.select_option("Restaurantes")
+    await expect(second).to_have_value("")
+    await expect(second.locator("option", has_text="Restaurantes")).to_have_count(0)
+    alone = page.url
+    await second.select_option("Mercado")
+    await expect(sums(page)).to_have_text(["SaiuR$ 80,00"])
+    await expect(page.get_by_role("button", name="Filtros (2)")).to_be_visible()
+    ids = {one["name"]: one["id"] for one in await december.store.list_categories()}
+    assert page.url.endswith(f"?categoria={ids['Restaurantes']}&categoria={ids['Mercado']}")
+    await page.reload()
+    await expect(sums(page)).to_have_text(["SaiuR$ 80,00"])
+    await expect(second).to_have_value(str(ids["Mercado"]))
+    await page.locator(".entries").get_by_role("button").first.click()  # what is open does not lose the list
+    await page.go_back()
+    await page.go_forward()
+    await expect(sums(page)).to_have_text(["SaiuR$ 80,00"])
+    # Without the first the second goes on alone, and what has none has no second.
+    await first.select_option("")
+    await expect(first).to_have_value(str(ids["Mercado"]))
+    await first.select_option("none")
+    await expect(second).to_have_count(0)
+    assert page.url.endswith("?categoria=none")
+    # The link of before, with one.
+    await page.goto(alone)
+    await expect(first).to_have_value(str(ids["Restaurantes"]))
+    await page.goto(alone + "&categoria=999")
+    await expect(page.get_by_role("alert")).to_contain_text("Uma destas categorias não existe mais. Escolha outra.")
+    await page.get_by_role("button", name="Limpar filtros").click()
+    await expect(page.get_by_role("alert")).to_have_count(0)
+
+
 async def test_a_purchase_found_shows_its_months_and_what_is_to_come_after_them(casa, bruno, new_page):
     today, casa.now = casa.now, casa.now.replace(month=10, day=10)
     await casa.store.insert_transaction(kind="expense", amount=1000, installments=10, currency="BRL", occurred_at=casa.now, description="Geladeira", category_ids=[casa.store.find_category("Casa")["id"]], counterparty="Loja Azul", method="credit_card", user_id=1, created_by=1)

@@ -163,12 +163,13 @@ def routes(store: Store) -> list[Route]:
     async def search(request: Request) -> Response:
         sent = await read(request, Search)
         when = "coming" if sent.period == "coming" else _parsed(sent.period or None)
-        its = () if sent.category is None else (sent.category,)
+        its = sent.categories or ([] if sent.category is None else [sent.category])
         wanted = Wanted(when, sent.words, sent.kind, its, sent.person, sent.method)
         try:
             found = money.search(wanted, sent.size)
         except NoSuchFigure as exc:
-            what = "Esta categoria" if str(exc).startswith("category") else "Esta pessoa"
+            one = "Esta categoria" if len(its) == 1 else "Uma destas categorias"
+            what = one if str(exc).startswith("category") else "Esta pessoa"
             raise HTTPException(404, f"{what} não existe mais. Escolha outra.") from exc
         return answer(
             Behind(

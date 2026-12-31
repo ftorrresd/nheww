@@ -76,6 +76,24 @@ async def test_the_filters_are_combined_and_each_can_be_what_was_not_said(casa, 
     assert shops(await found(ana, category="none", person="none")) == ["Sem nada"]
 
 
+async def test_of_two_categorias_what_has_both_is_shown_and_added_up(casa, ana):
+    trip = {"Restaurantes": "120", "Viagem": "300"}
+    for name, amount in trip.items():
+        await entry(casa, amount, category=name)
+    dinner = await entry(casa, "80", shop="Sabor Mineiro", category="Restaurantes")
+    await casa.store.update_transaction(dinner, {"categories": ["Restaurantes", "Viagem"]})
+    ids = {one["name"]: str(one["id"]) for one in await casa.store.list_categories()}
+    both = [ids["Viagem"], ids["Restaurantes"]]
+    seen = await found(ana, categories=both)
+    assert (shops(seen), seen["count"], totals(seen)) == (["Sabor Mineiro"], 1, {"spent": "80,00"})
+    assert totals(await found(ana, categories=both[:1])) == {"spent": "380,00"}
+    assert totals(await found(ana, category=both[0])) == {"spent": "380,00"}  # as an app of before asks
+    assert (await found(ana, categories=[*both, ids["Mercado"]]))["count"] == 0
+    assert (await found(ana, categories=both, period="2026-11"))["count"] == 0
+    gone = await asked(ana, categories=[both[0], "99"])
+    assert (gone.status_code, gone.json()["error"]) == (404, "Uma destas categorias não existe mais. Escolha outra.")
+
+
 async def test_an_excluded_one_is_neither_there_nor_in_the_total(casa, ana):
     await excluded(casa.store, await entry(casa, "999"))
     seen = await found(ana, words="mercado")
@@ -122,7 +140,7 @@ async def test_a_list_can_be_long_and_the_total_is_of_all_of_it(casa, ana):
     assert (len(seen["entries"]), seen["count"], totals(seen)) == (5, 12, {"spent": "12,00"})
 
 
-@pytest.mark.parametrize(("wanted", "status"), [({"category": "99"}, 404), ({"person": "99"}, 404), ({"category": "x"}, 422), ({"method": "x"}, 422), ({"kind": "x"}, 422), ({"period": "x"}, 422), ({"size": 0}, 422), ({"words": "a" * 201}, 422)])
+@pytest.mark.parametrize(("wanted", "status"), [({"category": "99"}, 404), ({"person": "99"}, 404), ({"category": "x"}, 422), ({"categories": ["x"]}, 422), ({"categories": ["1"] * 21}, 422), ({"method": "x"}, 422), ({"kind": "x"}, 422), ({"period": "x"}, 422), ({"size": 0}, 422), ({"words": "a" * 201}, 422)])
 async def test_a_filter_that_makes_no_sense_is_refused_in_words(casa, ana, wanted, status):
     answer = await asked(ana, **wanted)
     assert answer.status_code == status and answer.json()["error"]
