@@ -81,6 +81,7 @@ from .models import (
     OutExclusion,
     OutFile,
     OutFixo,
+    OutForm,
     OutItem,
     OutMerge,
     OutQuestion,
@@ -207,7 +208,7 @@ class _Divided(Args):
         ge=1,
         le=MOST,
         description="Only for a purchase that was already being paid: how many are still to come "
-        '(4 for "faltam 4 de 10", with installments 10). Only those are recorded, the next one on '
+        '(3 for "restam 3 de 12", with installments 12). Only those are recorded, the next one on '
         "`date`.",
     )
     purchase_date: dt.date | None = Field(
@@ -301,8 +302,8 @@ saved) when there is an equal one."""
         None,
         min_length=1,
         max_length=MAX_CATEGORY,
-        description="Its name on the list, or a new one that a person chose. Required for an "
-        "expense or a refund.",
+        description="What it was, by its name on the list, or a new one that a person chose. Required for an "
+        "expense or a refund. The occasion they name goes in more_categories.",
     )
     more_categories: MoreCategories = Field(
         default_factory=list,
@@ -326,7 +327,7 @@ saved) when there is an equal one."""
         None,
         max_length=MAX_COUNTERPARTY,
         description='Which of the accounts listed under "# Accounts" the money left, or reached when it came in, '
-        'only when they say it or a file shows it, in their words: its name, its bank or whose it is ("Banco Lua", '
+        'only when they say it or a file shows it, in their words: its name, its bank or whose it is ("Banco Norte", '
         '"conta do Bruno"). "other" = they named one that is not listed. Empty = nobody said, which is no reason '
         "to ask. A purchase by credit card has none.",
     )
@@ -543,7 +544,7 @@ Pass every filter they said. The system makes the link, and says in the chat wha
         WithJsonSchema({"type": "string"}),
     ] = Field(
         None,
-        description='As in get_figures, or "all", or "coming" (after this month). Empty = this month.',
+        description='As in get_figures, or "all", only when they say so, or "coming" (after this month). Empty = this month.',
     )
     categories: list[str] = Field(
         default_factory=list,
@@ -703,7 +704,7 @@ class SaveCategory(Args):
 
 class SaveCota(Args):
     """Sets a cota, the most they mean to spend in a month on some categories, or changes one. One that joins other \
-cotas has a name and a limit of its own. Only when somebody asks for it."""
+cotas has a name and a limit of its own, which nobody is asked for: left out, it is the sum of theirs. Only when somebody asks for it."""
 
     cota: str | None = Field(
         None, description="The one to change: its name or a category in it. Empty = a new one."
@@ -735,8 +736,8 @@ already count."""
     )
     asked: bool = Field(
         False,
-        description="Of a new one: true when they ask for it or give it as a fixo, and it is created. false when they "
-        "only tell of a habit: a button offers it.",
+        description="Of a new one: true when they ask for it or give it as a fixo, with its amount and its day, and it is "
+        'created. false only when they tell what somebody pays or receives ("todo mes pago..."): a button offers it.',
     )
     name: str | None = Field(
         None,
@@ -956,6 +957,9 @@ class RunState:
     about: set[int] = field(default_factory=set)
     told_to_pass: bool = False  # it was told once to pass what an answer told, asking again
     told_to_offer: bool = False  # it was told once that a question lacks options
+    told_of_order: bool = (
+        False  # it was told once that a fixo seems to be asked for, and not a habit
+    )
     # Installments whose printed day it was told once may be that of the purchase.
     told_of_purchase: set[tuple[dt.date, int, Decimal]] = field(default_factory=set)
     # Lines whose day it was told once to look at again.
@@ -1099,6 +1103,8 @@ _TELL_ME = re.compile(
     r"\bme (?:di[zg]|fal|pass|mand|inform|envi|escrev)\w*|\bprecis\w+ (?:d[aeo]s?|que)\b|\b(?:mand|envi|inform|pass)(?:a|e|ar)\b"
     r"|\bqua(?:l|is)\b(?! agencia| cartao| conta)"
 )
+# What is asked of something they keep, and never of an entry.
+_OF_WHAT_THEY_KEEP = re.compile(r"\bdias? do mes\b|\b(?:cotas?|relatorios?)\b")
 # What may be one of them, in what the model passed.
 _LONG_NUMBER = re.compile(r"\d(?:[ ./-]?\d){3,}(?:-?[xX]\b)?")
 _LONGER_NUMBER = re.compile(r"\d(?:[ ./-]?\d){4,}")  # than the last four of a card
@@ -1522,7 +1528,7 @@ class Toolbox:
         self._tool = ""  # the one that is running
         self._made: Made | None = None  # the last thing that it changed
         self.calls = 0
-        self.refused = 0  # entries that were not recorded: the model was told what is wrong
+        self.refused = 0  # entries not recorded, and questions about one not asked: the model was told what is wrong
 
     @property
     def only_asked(self) -> bool:
@@ -1949,7 +1955,7 @@ class Toolbox:
             raise StoreError(
                 f"Nothing was done: the new message does not say that it is about P{number}. If it "
                 "may be, ask with ask_question which entry they mean, with the entries as options "
-                '("Ronalda, R$ 150,00"). If it answers what they had just asked each other, it is not for '
+                '("Marlene, R$ 150,00"). If it answers what they had just asked each other, it is not for '
                 "you: call stay_quiet."
             )
         return pending
@@ -2033,9 +2039,16 @@ class Toolbox:
         has already, or that are certain otherwise."""
         first, others = one and self._category(one), [self._category(each) for each in more]
         if guessed := self._unnamed([each for each in others if each != first and each not in had]):
+            turned = ""
+            if first and len(guessed) == 1 and not self._unnamed([first]):
+                turned = (
+                    f" If {guessed[0]!r} is what it was, and {first!r} the occasion they named, they go the other way "
+                    f"around: {guessed[0]!r} in `category` and {first!r} in more_categories."
+                )
             raise StoreError(
                 f"Nothing was saved: nobody named {_quoted(guessed)} for this. Choose one by yourself, in "
                 "`category`; more_categories is only for those that the message, an answer or a memory note names."
+                + turned
             )
         return _chosen(first, others)
 
@@ -2755,6 +2768,13 @@ class Toolbox:
             and await self.store.get_transaction(a.transaction_id) is None
         ):
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
+        if (
+            a.entry is not None
+            and not a.pending
+            and _OF_WHAT_THEY_KEEP.search(normalize(a.question))
+        ):
+            # The day of the month is of a fixo or a cartão, which wait for the answer as no entry does.
+            a = a.model_copy(update={"entry": None})
         about_money = a.entry is not None or a.pending or a.transaction_id is not None
         if asks_numbers(a.question) if about_money else ASKS_NUMBERS.search(normalize(a.question)):
             raise StoreError(
@@ -2786,6 +2806,7 @@ class Toolbox:
             options, a = day_labels(between), a.model_copy(update={"new_category": None})
         if not options and not self.run.told_to_offer and await self._only_what_for(entry, pending):
             self.run.told_to_offer = True
+            self.refused += 1
             raise StoreError(
                 "Nothing was asked yet. What it was is all that is missing: call again with the two "
                 "to four categories of the list that it most likely is as options, so that a tap "
@@ -2932,12 +2953,15 @@ class Toolbox:
             ) from exc
         ids = tuple(str(self.store.find_category(name)["id"]) for name in names)
         person = self._person(a.person) if a.person else None
-        when = None if a.period == "all" else a.period or Period.month(today)
+        month = Period.month(today)
+        when = a.period or month
+        if a.period == "all":
+            when = None if self._words(before=True).ever() else month
         if isinstance(when, Period) and (when.first, when.last) == (
-            (month := Period.month(when.first)).first,
-            month.last,
+            (whole := Period.month(when.first)).first,
+            whole.last,
         ):
-            when = month
+            when = whole
         its = str(person.id) if person else None
         wanted = Wanted(when, a.text or "", a.kind, ids, its, a.method)
         money = Money(self.store)
@@ -2960,8 +2984,8 @@ class Toolbox:
             "ok": True,
             "entries": count,
             "shown": said,
-            "your_reply": '"-": the chat has what is in `shown`, with the link under it. Write only what '
-            "else they asked for, and no address.",
+            "your_reply": '"-": under your reply the chat has what is in `shown`, with the link. Write only what '
+            "else they asked for, and nothing of the link.",
         }
 
     async def _set_lines_aside(self, a: SetLinesAside) -> dict:
@@ -3041,7 +3065,7 @@ class Toolbox:
         if unsaid:
             raise StoreError(
                 f"Nothing was done: they did not say {' nor '.join(unsaid)}. If they do ask for this, ask with "
-                "ask_question for all that is missing, in one question, without `entry`. If it is only talk, a wish or a "
+                "ask_question for that and nothing else, in one question, without `entry`. If it is only talk, a wish or a "
                 "text that somebody passed on, do nothing."
             )
 
@@ -3325,8 +3349,8 @@ class Toolbox:
         today = self.run.written_at.date()
         month = month_of(today)
         # Who asked, the person or what is written in the file, nobody can tell: the button waits for a person.
-        asked = a.asked and not self.run.with_file
         cents, words = _typed(a.amount), self._words()
+        asked = a.asked and not self.run.with_file and not words.habit()
         self._refuse_fixo_there(a.name, month)
         missing = [
             what
@@ -3342,8 +3366,24 @@ class Toolbox:
             )
             if not value
         ]
+        if missing and words.habit():
+            raise StoreError(
+                f"Nothing was offered yet: they did not say {' nor '.join(missing)}. Ask with ask_question for that and nothing "
+                "else, in one question, without `entry`, and then call again: a button offers it."
+            )
         self._refuse_guess(missing)
         assert a.name and a.kind and cents and a.day  # noqa: S101 - refused above
+        said_whole = words.amount(cents) and words.day(a.day) and words.again()
+        if (
+            not (a.asked or self.run.with_file or words.habit() or self.run.told_of_order)
+            and said_whole
+        ):
+            self.run.told_of_order = True
+            raise StoreError(
+                "Nothing was done yet. They gave its amount and its day, and did not say that somebody pays or receives it "
+                "by habit. If that is how they give a fixo, call again with asked=true. If it is only talk, or the words of "
+                "somebody else, call again as it was."
+            )
         expected = previstos.day_of(month, a.day, 1)
         begins = self._begins(a.from_month, month if expected >= today else months_after(month, 1))
         terms = Terms(
@@ -3461,10 +3501,12 @@ class Toolbox:
             "your_reply": "Only this: 'É só confirmar no botão abaixo, Ana.'",
         }
 
-    def _put(self, offer: OutFixo | OutMerge | OutRemoval) -> None:
-        """A button under the reply, once."""
+    def _put(self, offer: OutFixo | OutMerge | OutRemoval | OutForm) -> None:
+        """A button or a form under the reply, once."""
         offers = [
-            item for item in self.run.outbox if isinstance(item, OutFixo | OutMerge | OutRemoval)
+            item
+            for item in self.run.outbox
+            if isinstance(item, OutFixo | OutMerge | OutRemoval | OutForm)
         ]
         if offer not in offers:
             if len(offers) == MAX_OFFERS:
@@ -3621,7 +3663,7 @@ class Toolbox:
             cartao = self._cartao_named(a.change)
             of = Opens("cartao", cartao.id)
             said = f"Os finais você escreve no formulário do {called('cartão', cartao.name)}."
-        self._put(OutRemoval(of, f"{said} Toque em Editar.", removing=False))
+        self._put(OutForm(of, f"{said} Toque em Editar."))
         return {
             "ok": True,
             "status": "Nothing was changed. A line in the chat says that it is done in the form, and opens it.",
@@ -3934,7 +3976,8 @@ class Toolbox:
         )
 
     def _create_relatorio(self, a: SaveRelatorio) -> dict:
-        if not self._words().again():
+        words = self._words()
+        if not words.again():
             raise StoreError(
                 "Nothing was done: nobody asked to be told something again and again. If they ask for it now, answer. "
                 "If they may mean a relatorio, ask with ask_question how often."
@@ -3944,7 +3987,7 @@ class Toolbox:
                 what
                 for what, value in (
                     ("what it is to tell", a.text),
-                    ("how often (every day, week or month)", a.every),
+                    ("how often (every day, week or month)", a.every if words.often() else None),
                     ("its name (which you choose)", a.name),
                 )
                 if not value

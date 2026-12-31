@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 
+from nheww.agent import NO_BUTTON, NO_NUMBERS
 from tests.helpers import say, use
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.test_adding import added
@@ -158,7 +159,7 @@ async def test_a_question_that_only_speaks_of_them_goes_through(casa, ana, quest
     "✅ Cadastrei, Ana. Agora me passe a agência e o número da conta.", "✅ Cadastrei, Ana. Qual é a agência?", "✅ Cadastrei. Quais são os últimos dígitos do cartão?",
     "✅ Cadastrei, Ana. Preciso da agência e do número da conta.", "✅ Cadastrei. Pode mandar o número da conta, Ana?",
 ])  # fmt: skip
-async def test_a_reply_does_not_ask_for_the_numbers_either(casa, ana, asking):
+async def test_a_reply_asks_for_them_in_no_words(casa, ana, asking):
     fine = "✅ Cadastrei, Ana. A agência e o número da conta você escreve em Editar."
     await told(casa, ana, "@nheww cadastra minha conta corrente do Banco Lua", use(("save_account", LUA)), say(asking), say(fine))
     texts = [one["text"] for one in await items(ana)]
@@ -365,6 +366,23 @@ async def test_which_of_two_is_asked(casa, ana):
     await made(ana, name="Reserva", kind="savings", number="1")
     await asks(casa, ana, "a do Banco Lua agora chama Lua", "save_account", what="account", change="Banco Lua", name="Lua")
     assert "it may be any of 'Conta da Ana', 'Reserva'" in refused(casa).replace('"', "'")
+
+
+async def test_a_reply_does_not_ask_for_the_numbers_either(casa, ana):
+    await told(
+        casa, ana, "@nheww cadastra minha conta corrente do Banco Lua", use(("save_account", LUA)),
+        say("✅ Cadastrei, Ana. Agora me passe a agência e o número da conta."), say("✅ Cadastrei, Ana. A agência e o número da conta você escreve no formulário dela."),
+    )  # fmt: skip
+    assert NO_NUMBERS in [message["content"] for message in casa.llm.requests[-1]]
+    assert not [one for one in await items(ana) if "me passe" in (one["text"] or "")]
+
+
+async def test_a_form_is_nothing_to_confirm(casa, ana):
+    await made(ana)
+    form = use(("save_account", {"what": "account", "change": "Conta da Ana", "open_form": True}))
+    await told(casa, ana, "@nheww muda o número da minha conta", form, say("É só confirmar no botão abaixo, Ana."), say("-"))
+    assert NO_BUTTON in [message["content"] for message in casa.llm.requests[-1]]
+    assert not [one for one in await items(ana) if "confirmar" in (one["text"] or "")]
 
 
 # --- removing --------------------------------------------------------------------------------------------

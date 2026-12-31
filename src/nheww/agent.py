@@ -46,7 +46,11 @@ NO_BUTTON = (
 )
 # The link to download lançamentos is made by the program (downloading.py). A name in the ledger may hold an
 # address, and it is not to stand where people look for that link.
-ADDRESS = re.compile(r"https?://|\bwww\.|#/|\bbaixar=", re.IGNORECASE)
+# Nor does the link stand above the reply, which comes first.
+ADDRESS = re.compile(
+    r"https?://|\bwww\.|#/|\bbaixar=|\b(?:link|baixar?|planilha|arquivo|aí)\b[^.\n]*\b(?:acima(?! d)|em cima)\b",
+    re.IGNORECASE,
+)
 # And of one that is not there: "o link está abaixo", or the address of the list.
 NO_DOWNLOAD = re.compile(
     r"\b(?:link|baixar?)\b[^.\n]*\babaixo\b|\babaixo\b[^.\n]*\b(?:link|baixar?)\b|#/|\bbaixar=",
@@ -55,7 +59,7 @@ NO_DOWNLOAD = re.compile(
 NO_LINK = (
     "[From the system, not from the people] Your reply speaks of a link or gives an address. Only "
     "offer_download puts a link in the chat, with its words, and you write no address. If they want a "
-    "file and it was not called, call it now. If not, write the reply again without that."
+    "file and it was not called, call it now. If it was, the link stands under your reply, with its words: write the reply again without it."
 )
 NO_NUMBERS = (
     "[From the system, not from the people] Your reply asks for the agência, the number of an account or the digits of a "

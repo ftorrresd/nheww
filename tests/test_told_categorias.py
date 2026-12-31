@@ -86,6 +86,13 @@ async def test_a_name_is_known_in_the_singular_and_in_the_plural(casa, ana, word
     assert (await recorded(casa, ana, words, more_categories=["Viagem"]))["ok"] is names
 
 
+async def test_the_occasion_in_the_place_of_what_it_was_is_told_how_to_turn_them(casa, ana):
+    refused = await recorded(casa, ana, "jantar no Sabor Mineiro, 100, foi na viagem", category="Viagem", more_categories=["Restaurantes"])
+    assert not refused["ok"] and "'Restaurantes' in `category` and 'Viagem' in more_categories" in refused["error"]
+    refused = await recorded(casa, ana, "jantar no Sabor Mineiro, 100", category="Presentes", more_categories=["Restaurantes"])
+    assert not refused["ok"] and "other way" not in refused["error"] and await count(casa) == 0
+
+
 async def test_a_memoria_names_them_too(casa, ana):
     await casa.store.add_note("O que é do Sabor Mineiro é sempre presente", 1)
     assert (await recorded(casa, ana, "100 no Sabor Mineiro", more_categories=["Presentes"]))["ok"]
@@ -109,6 +116,16 @@ async def test_a_question_holds_no_second_one_that_nobody_named(casa, ana):
     so_far = {"kind": "expense", "amount": 100, "category": "Restaurantes", "more_categories": ["Viagem"]}
     refused = await told(casa, ana, "@nheww jantar de 100", use(("ask_question", {"question": "Onde foi?", "entry": so_far})), say("-"))
     assert not refused["ok"] and casa.db.value("SELECT count(*) FROM pending_entries") == 0
+
+
+async def test_a_question_sent_back_beside_another_is_asked_too(casa, ana):
+    pix = {"kind": "expense", "amount": 150, "counterparty": "Marlene", "method": "pix"}
+    what = {"question": "O Pix para a Marlene foi de quê, Ana?", "entry": pix}
+    where = {"question": "Onde foi o jantar, Ana?", "entry": {"kind": "expense", "amount": 100, "category": "Restaurantes"}}
+    await told(casa, ana, "@nheww pix de 150 pra Marlene e jantar de 100", use(("ask_question", what), ("ask_question", where)),
+               use(("ask_question", what | {"options": ["Casa", "Presentes"]})))  # fmt: skip
+    asked = [one["text"] for one in (await ana.get("/api/conversa")).json()["items"] if one["author"] is None]
+    assert sorted(asked) == ["O Pix para a Marlene foi de quê, Ana?", "Onde foi o jantar, Ana?"]
 
 
 async def test_one_that_is_not_on_the_list_is_not_created_by_a_guess(casa, ana):
@@ -188,9 +205,9 @@ async def test_an_estorno_takes_all_that_its_purchase_has(casa, ana):
 
 async def test_a_payment_of_a_fixo_has_all_that_people_gave_it(casa, ana):
     offer = OFFER | {"more_categories": ["Presentes"]}
-    await told(casa, ana, "@nheww aluguel 2.400 todo dia 5", use(("save_fixo", offer)), say("-"))
+    await told(casa, ana, "pago 2.400 de aluguel todo dia 5", use(("save_fixo", offer)), say("-"))
     assert await listed(ana) == [] and not casa.llm.tool_results()[-1]["ok"]  # nobody named it
-    await told(casa, ana, "@nheww aluguel 2.400 todo dia 5, é casa e presente", use(("save_fixo", offer)), say("-"))
+    await told(casa, ana, "pago 2.400 de aluguel todo dia 5, é casa e presente", use(("save_fixo", offer)), say("-"))
     assert (await take(ana)).status_code == 204
     assert (await listed(ana))[0]["category"] == "Casa, Presentes"
     paid = {"kind": "expense", "amount": 2400, "description": "Aluguel", "counterparty": "Imobiliária Sol", "category": "Casa", "method": "pix"}

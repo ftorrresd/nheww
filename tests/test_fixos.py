@@ -547,7 +547,7 @@ async def texts(phone) -> list[str]:
 
 
 async def test_nheww_offers_a_fixo_and_a_person_creates_it(casa, ana, bruno):
-    await told(casa, ana, "aluguel 2.400 todo dia 5", use(("save_fixo", OFFER)), say("Confirme abaixo, Ana."))
+    await told(casa, ana, "pago 2.400 de aluguel todo dia 5", use(("save_fixo", OFFER)), say("Confirme abaixo, Ana."))
     offer = (await items(ana))[-1]
     assert (offer["fixo"], offer["text"]) == (
         "create", "Criar o fixo Aluguel? R$ 2.400,00 todo dia 5 para Imobiliária Sol, em Casa, a partir de dezembro de 2026.",
@@ -581,7 +581,7 @@ async def test_what_a_fixo_lacks_is_asked(casa, ana, missing):
 
 async def test_after_its_day_a_new_one_begins_in_the_next_month(casa, ana):
     casa.pass_time(days=9)
-    await told(casa, ana, "aluguel 2.400 todo dia 5", use(("save_fixo", OFFER)), say("-"))
+    await told(casa, ana, "pago 2.400 de aluguel todo dia 5", use(("save_fixo", OFFER)), say("-"))
     assert (await items(ana))[-1]["text"].endswith("a partir de janeiro de 2027.")
     # Pressed only months later, it does not begin in the past.
     casa.pass_time(days=80)
@@ -768,7 +768,7 @@ async def test_what_the_model_is_told_of_fixos(casa, ana):
 
 
 async def test_the_words_of_a_deleted_message_go_from_what_it_asked_for(casa, ana):
-    await told(casa, ana, "aluguel 2.400 todo dia 5", use(("save_fixo", OFFER)), say("-"))
+    await told(casa, ana, "pago 2.400 de aluguel todo dia 5", use(("save_fixo", OFFER)), say("-"))
     [mine] = [one["id"] for one in await items(ana) if one["author"]]
     assert (await ana.post("/api/conversa/delete", json={"place": mine})).status_code == 200
     assert (await items(ana))[-1]["fixo"] is None

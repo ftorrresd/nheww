@@ -59,7 +59,7 @@ async def test_it_comes_when_they_say_and_otherwise_as_suggested(casa, ana, said
 @pytest.mark.parametrize(
     "said",
     ["me conta os gastos todos os dias", "aos domingos quero saber dos gastos", "uma vez por semana me conta os gastos", "a cada mês, os gastos",
-     "quero um relatório dos gastos", "toda noite me conta os gastos", "resumo semanal dos gastos, por favor"],
+     "quero um relatório dos gastos de sexta", "toda noite me conta os gastos", "resumo semanal dos gastos, por favor"],
 )  # fmt: skip
 async def test_again_and_again_is_said_in_many_ways(casa, ana, said):
     await asks(casa, ana, said, "save_relatorio", name="Gastos", text="Quanto gastamos", every="week")
@@ -81,6 +81,9 @@ async def test_a_question_of_now_creates_nothing(casa, ana, said):
 async def test_what_is_missing_is_asked_for_and_nothing_is_done_before(casa, ana):
     question = {"question": "De quanto em quanto tempo, Ana?", "options": ["Todo dia", "Toda semana", "Todo mês"]}
     await told(casa, ana, "quero um relatório do mercado", use(("save_relatorio", {"name": "Mercado", "text": "Quanto gastamos com mercado"})), use(("ask_question", question)))
+    assert "how often" in refused(casa) and await listed(ana) == []
+    # Nor does the model choose it.
+    await asks(casa, ana, "faz um relatório do mercado", "save_relatorio", **MARKET)
     assert "how often" in refused(casa) and await listed(ana) == []
     await asks(casa, ana, "toda semana", "save_relatorio", **MARKET)
     assert await when(ana) == [("Mercado", "week", 0, "08:00", False)]

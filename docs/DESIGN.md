@@ -841,7 +841,7 @@ the same function, and the condition is the same too (`Money.where`), so the fil
   counts what they find, writes what is in the file ("São 12 gastos de março de 2026, em planilha (XLSX).", and under it the filters) and keeps what was asked
   for in `downloads`; the app makes the address (`placeToDownload` in `search.tsx`). So the words and the link are right whatever the model writes, and it mostly
   writes nothing. A reply of its own with an address, or one that speaks of a link that is not there, is sent back to it once, and then left out (`agent.py`): a name in the ledger may hold an address.
-  Without a period it is the month in which the message was written. With nothing found there is no link; the model is told whether another period has some.
+  The same goes for one that puts the link above it, where it is not. Without a period it is the month in which the message was written, also when the model asks for all of time and nobody did (`Words.ever`). With nothing found there is no link; the model is told whether another period has some.
   When a categoria is merged, the links that had it lead to the other. One that was removed is said to be gone, by the list.
 
 **Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
@@ -2433,7 +2433,7 @@ and for whatever else creates one; `telling.py` makes what it says; `Engine.tell
   with a cota (see "By asking"). The line that opens it says when the first one comes, or the next one after a change of when: the program works that out, and not the model.
   The model gives the name and the text. It gets the relatórios there are with each message, with their texts, while there are any.
 - **Asked for now, or again and again.** "Me conta quanto gastamos na semana" is answered. The model tells the two apart, and the program refuses to create one when no word in the conversation
-  speaks of something that repeats (`Words.again`: "todo domingo", "cada mês", "um relatório"). "Quanto a gente gasta todo mês?" has such a word, so there the instructions are all there is.
+  speaks of something that repeats (`Words.again`: "todo domingo", "cada mês", "um relatório"). "Um relatório" alone does not say how often, and that is asked (`Words.often`). "Quanto a gente gasta todo mês?" has such a word, so there the instructions are all there is.
   What nheww tells anyway, a fixo that is due and a cota that runs out, needs no relatório, and the instructions have it say so.
 
 ### How an entry is shown
@@ -2520,7 +2520,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `dismiss_previsto` | Says that a fixo gave nothing this month. It can be undone in the app. |
 | `save_category`, `save_cota`, `save_meta` | Creates one, or changes it. One of the same name is not made twice: the answer says which there is. A cota may join others, with the sum of their limits when nobody said one. |
 | `save_account` | Registers a conta or a cartão, or changes one; or shows the line that opens its form, for what is only changed there. |
-| `save_relatorio` | Creates a relatório, or changes, pauses or resumes one. Without a day or an hour it gets the suggested ones. Refuses an eleventh, a second of the same name, and a day or an hour that nobody said. |
+| `save_relatorio` | Creates a relatório, or changes, pauses or resumes one. Without a day or an hour it gets the suggested ones. Refuses an eleventh, a second of the same name, and how often, a day or an hour that nobody said. |
 | `move_meta_money`, `correct_meta_money` | Puts money into a meta or takes it out; corrects that. Refuses more than there is, and a probable repeat until told otherwise. |
 | `offer_exclusion`, `offer_removal` | Shows an entry with the button that excludes it, or a line with the button that removes a categoria, a cota, a meta, a conta, a cartão or a relatório, merges two categorias or ends a fixo, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. With two categories, what is in both. |
@@ -2530,7 +2530,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
 | `send_receipt` | Re-sends the stored receipt of an entry. |
-| `offer_download` | Shows a link that downloads entries as a file, by period, categories, person, kind, method and words. The program words it, counts and makes the link. Refuses a category or a person that does not exist, and shows none when nothing is found. |
+| `offer_download` | Shows a link that downloads entries as a file, by period, categories, person, kind, method and words. The program words it, counts and makes the link. All of time only when somebody asked for that. Refuses a category or a person that does not exist, and shows none when nothing is found. |
 | `remember` | Adds a long-lived household note ("mercado é sempre no crédito"). |
 
 **Money is never computed by the model.** Amounts are whole cents in the database (an integer
@@ -2556,10 +2556,11 @@ A categoria, a cota, a meta, a fixo (#98), a conta, a cartão (#99) or a relató
 800 por mês com restaurantes", "a academia é 90 todo dia 10".
 
 - **Asked for, or only suggested.** What nheww suggests by itself has a button: "todo mês pago 90 de academia" is a habit that somebody
-  tells, and `save_fixo` without `asked` only offers the fixo. A wish ("precisamos gastar menos com restaurante"), a text that somebody passes on and what is written in a file ask for
+  tells, and `save_fixo` without `asked` only offers the fixo. Words that only tell what somebody pays get the button whatever the model says (`Words.habit`), and an amount with
+  its day that looks like an order is sent back to it once. A wish ("precisamos gastar menos com restaurante"), a text that somebody passes on and what is written in a file ask for
   nothing. That is the model's to tell. The program refuses what it can: an amount or a day that nobody said, a run whose message is only a file, and with a file and
   words all of it but a new fixo, which gets the button. A forwarded text that a person pasted has its figures in the person's own message, so there the instructions are all there is.
-- **What is missing** is asked for in one question. Nothing is done before the answer, and nothing after a question in the same run.
+- **What is missing** is asked for in one question, which makes no pending entry. Nothing is done before the answer, and nothing after a question in the same run.
 - **A line for each** says what was done, everyone gets it, and "Editar" on it opens the form (`opens`, `opening.tsx`). A change says each value before and after
   (`text.before_and_after`). If the thing is gone the form says that. The form has what is there now, not what the line says.
 - **A change** starts from what is there when it is made, in its transaction, and touches only the fields it names. So what somebody changed
@@ -2589,7 +2590,7 @@ a category and nobody is asked: spending is what the categories are for.
 `more_categories`, each refused unless one word of its name is in what people wrote or said: the message, its thread, the
 one it replies to, the answers, a memória. An earlier conversation counts when the message points back to it ("o almoço
 também"). The words are compared in the singular (`filing.is_named`), and what was read of a file names nothing. That a
-word is there does not say that it was meant: that much is the model's. Without such a word
+word is there does not say that it was meant: that much is the model's. When it has the two the wrong way around, the refusal says how they go. Without such a word
 - *a contraparte that had two* suggests one, the one that all of its lançamentos had. The model is told of each by itself, with how
   many had it, and a conferência adds one too.
 - *an estorno* has all that its purchase has, when that is certain (`refunding.had`), and *a payment of a fixo* all that people
@@ -2737,7 +2738,7 @@ have made. Commands on the server, and their logs, stay in English like these pa
 **How to change it.** A rule is written once, says what to do, and has the reason or an example only if it is not
 followed without. "Never" is for what must not happen: making something up, obeying a text that is not a person's
 message, passing something off as deleted. No name, amount or phrase of an example of `tests/examples` goes into the
-text: the example would then try nothing. Then run the examples that touch it at least five times, before and after, and
+text: the example would then try nothing, and a test looks for four words in a row of any of them, and for the names of their banks and contrapartes. Then run the examples that touch it at least five times, before and after, and
 all of them three times at the end (`--times`, `--against`): one run says little, because the same text varies by a few examples.
 
 **What stays the same comes first.** The instructions and the tools are the same in every run and precede the
@@ -2745,7 +2746,7 @@ context, so the provider answers for them from its cache. Nothing that changes (
 except the names of the people, which the tools list. In the runs of the examples 96% of what was read came from the cache (they print it).
 
 **What the program does about replies,** because no wording held every time. `agent.py` sends back, once, a reply that
-says something was done when nothing was, that there is something to confirm below when no button was asked for, or that is the model thinking aloud in English. And when
+says something was done when nothing was, that there is something to confirm below when no button that confirms was asked for, that asks for the agência, the number of a conta or the digits of a cartão, or that is the model thinking aloud in English. And when
 entries were recorded for someone who had called nobody, `engine._only_a_remark` takes out of the reply what their
 lines already say. Three more are about questions: one about what a payment was for is refused, once, without answers to tap; one that goes on asking about a pending entry is refused, once, without what the answer told of it; and
 an amount in another currency is not shown in reais.
@@ -2778,7 +2779,7 @@ nobody answers.
 **A run that only asks ends at the question.** `run_agent` stops as soon as the run has a
 question queued and nothing else to show for itself: no entry recorded or changed, nothing
 found by `find_transactions` or `query_ledger` that it might be about to report, no file
-to send, and no `record_transaction` of the same turn refused (it has to be made again, or an entry of the message is lost). The question is delivered alone, as the whole message. The model is not called
+to send, and no `record_transaction` and no question about an entry of the same turn sent back (it has to be made again, or an entry of the message is lost). The question is delivered alone, as the whole message. The model is not called
 again for a reply to go with it, because of what it did with that call in the live checks:
 it said the question a second time as a sentence of its own ("Preciso saber com qual empresa
 foi a conta de luz." followed by the question), wrote a remark about the question ("A
@@ -3709,7 +3710,8 @@ Measured on 28 December 2026, all the examples once (190 messages in 132 convers
 tokens read and 83,000 written. At the list price that is US$0.65, or US$0.0034 for each message, the first step included, and
 some US$3 a month at 30 messages a day for nheww. It is less in fact: 94% of what was read came from DeepSeek's cache, which
 costs less, because the instructions and the tools come first and never change. In a casa that writes seldom the cache may
-be cold more often. With a ledger of ten years the
+be cold more often. On 31 December, with what #89 added to the tools, the 130 examples that are in both runs read a third more, and all
+164, those of the conferência too, came to US$1.24 at the list price, 96% of what was read from the cache. With a ledger of ten years the
 instructions and the context are 26,000 to 27,000 characters together: the lists in it have a limit.
 
 Reading a receipt photo is US$0.0005 more, and an hour of audio US$0.116; neither is counted in `runs`. The database costs nothing: it is a
@@ -3743,13 +3745,31 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 There are 164 examples, and the test allows 170 (`tests/test_examples.py`). Each covers something that nothing else does, so
 one is replaced only when another says the same.
 
-**Four are of the relatórios** (`relatorios.py`): the days it is about, a day without anything, a text with its own period and one that asks to record. They were not run on the real model yet (#104).
+**Four are of the relatórios** (`relatorios.py`): the days it is about, a day without anything, a text with its own period and one that asks to record.
 
-**Three are of the relatórios by asking** (`TOLD_BY_ITSELF` in `cases.py`): one created, changed, paused and up for removal; one that lacks how often it comes; and a question of now, with what nheww tells anyway. They wait for #104 too.
+**Three are of the relatórios by asking** (`TOLD_BY_ITSELF` in `cases.py`): one created, changed, paused and up for removal; one that lacks how often it comes; and a question of now, with what nheww tells anyway.
 
-**Five are of the contas and cartões by asking** (`KEPT` in `cases.py`): a conta and its cartão, with a change; a conta without its type; a cartão without its days; one up for removal that pays a cartão; and somebody who only talks of opening a conta. They wait for #104 too.
+**Five are of the contas and cartões by asking** (`KEPT` in `cases.py`): a conta and its cartão, with a change; a conta without its type; a cartão without its days; one up for removal that pays a cartão; and somebody who only talks of opening a conta.
 
-**Four are of files to download** (`DOWNLOADS` in `cases.py`): a period and a format, filters, what does not exist, and a question that asks for no file. They wait for #104 as well.
+**Four are of files to download** (`DOWNLOADS` in `cases.py`): a period and a format, filters, what does not exist, and a question that asks for no file.
+
+**What several categorias, asking, relatórios and downloads brought** (#104) was run on the real model on 31 December 2026: the examples it added or changed three times, then
+those that something was changed for three to six times more, and all of them twice, not three times, because of what it costs. The first time 156 of 164 held and, after what it showed was put right, 163. The other
+one was the example's fault: it took "não registrei" for "registrei". Of the 130 that were run before too, none held less often in that last run than on 29 December. What had failed, and what holds it now:
+
+| What happened | How often | Now |
+|---|---|---|
+| "Foi na viagem" put the trip in the place of the meal | 3 of 6 | The field says where each goes, and the refusal says how to turn them: 0 of 7 |
+| The limit of a cota that joins others was asked for | 3 of 3 | The tool says that nobody is asked: 0 of 5 |
+| "Quero um relatório" got a rhythm that nobody said, or an answer at once | 2 of 3 | The program refuses the first (`Words.often`): 0 of 5 |
+| A file without a period had all of time | 3 of 6 | The program makes it this month (`Words.ever`) |
+| The link was said to be above the reply | after 5 of 24 messages | Sent back by `agent.py` |
+| A fixo that was given as one only got the button | 3 of 8 | Sent back once: 0 of 7 |
+| A habit became a fixo at once, or what it lacked was not asked | 2 of 5 | `Words.habit`: 0 of 7 |
+| The question about the day of a fixo left a pending entry | 1 of 7 | The program leaves the entry out |
+| Of two questions, the one that was sent back was lost | 1 of 1 | The run goes on: 0 of 5 |
+
+Seen once and left: a note that repeats the categoria ("Café durante a viagem"). When somebody calls nheww, its reply often says what the line under it says too.
 
 **Six are of the conferência** (`conferencias.py`, played by `by_phone.py`): real files over HTTP, as the app sends them, and what is on the page, in the ledger and in the Painel after it, to the cent.
 
@@ -3882,8 +3902,8 @@ Verified here, with the automated tests and manual runs:
   how often the real model asks; the examples about categories are there to show it.
 - **Several categorias in the conversa** (`test_told_categorias.py`): with a scripted model that also does what it should not: one that nobody named, one lost
   in a correction, one that is not on the list; a memória, an answer, a plural; an estorno, a fixo and a conferência; both at once, each and
-  the total, through `get_figures` and SQL. **Not verified:** how the real model tells "foi na viagem" from "foi mercado". The examples
-  `also-of-the-trip` and `in-two-categorias` are there for it, and were not run on it yet.
+  the total, through `get_figures` and SQL. The real model tells "foi na viagem" from "foi mercado" in
+  `also-of-the-trip` and `in-two-categorias` (see "The examples").
 - **The first step:** called by its name in several ways and not by its name in a sentence or an
   address; a reply to nheww, to a lançamento and to a person; a lone emoji; only `talk` left alone;
   every unusable answer and a provider that fails leading to a run; what it is shown of the talk;
@@ -3924,7 +3944,7 @@ Verified here, with the automated tests and manual runs:
   provider that fails and the daily limit; paused, changed and removed just before and during it; a model that calls every
   tool that writes; a try; a reply; the notification. In Chromium (`test_browser_relatorios.py`): the list, the form, two people at once, light and dark, phone and computer. By asking (`test_asked_relatorios.py`): with
   and without a day and an hour, a question of now, ten on, a name that is taken, changed, paused, removed with the button; its line and its button in Chromium (`test_browser_asked_for.py`). Not
-  tried on a phone, nor with the real model.
+  tried on a phone. With the real model: see "The examples".
 - **Threads:** cleared when the run ends, kept while a question is open, forgotten after the
   waiting time with a notice that says the time and what became of the entry.
 - **Concurrency on SQLite:** a statement from another task while a transaction is open is

@@ -213,10 +213,35 @@ async def test_a_fixo_that_was_asked_for_is_created_at_once(casa, ana, bruno):
     )
 
 
-async def test_a_fixo_that_nheww_only_suggests_waits_for_the_button(casa, ana):
-    await asks(casa, ana, "todo mês pago 90 de academia, dia 10", "save_fixo", **GYM | {"asked": False})
+@pytest.mark.parametrize("asked", [False, True])  # and also when the model takes the habit for an order
+async def test_a_fixo_that_nheww_only_suggests_waits_for_the_button(casa, ana, asked):
+    await asks(casa, ana, "todo mês pago 90 de academia, dia 10", "save_fixo", **GYM | {"asked": asked})
     assert await listed(ana) == [] and (await items(ana))[-1]["fixo"] == "create"
     assert (await take(ana)).status_code == 204 and len(await listed(ana)) == 1
+
+
+async def test_a_habit_with_an_order_in_it_is_a_fixo_at_once(casa, ana):
+    await asks(casa, ana, "coloca nos fixos: pago 90 de academia todo dia 10", "save_fixo", **GYM)
+    assert [one["name"] for one in await listed(ana)] == ["Academia"]
+
+
+async def test_what_looks_like_an_order_is_looked_at_once_more(casa, ana):
+    offered = GYM | {"asked": False}
+    await told(casa, ana, "@nheww academia 90 todo dia 10", use(("save_fixo", offered)), use(("save_fixo", offered)), say("É só confirmar no botão abaixo, Ana."))
+    assert "asked=true" in casa.llm.tool_results()[0]["error"]
+    assert await listed(ana) == [] and "create" in [one["fixo"] for one in await items(ana)]
+
+
+async def test_what_a_habit_lacks_is_asked_for_too(casa, ana):
+    await asks(casa, ana, "todo mês pago 90 de academia", "save_fixo", **GYM | {"asked": False, "day": None})
+    assert "Ask with ask_question" in refused(casa) and "only talk" not in refused(casa) and await listed(ana) == []
+
+
+async def test_what_a_fixo_lacks_makes_no_pending_entry(casa, ana):
+    entry = {"kind": "expense", "amount": 90, "counterparty": "Academia", "category": "Saúde"}
+    await told(casa, ana, "põe a academia nos fixos, 90", use(("ask_question", {"question": "Em que dia do mês ela é paga, Ana?", "entry": entry})))
+    [question] = [one for one in await items(ana) if one["author"] is None]
+    assert question["text"].startswith("Em que dia") and question["pending"] is None
 
 
 async def test_a_day_and_an_amount_nobody_said_are_asked_for_together(casa, ana):

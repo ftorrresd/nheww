@@ -51,26 +51,26 @@ before it tells you what it means.
 
 The kinds:
 - "money": money changed hands. Somebody paid, bought, spent, received, sent or got back money: \
-"paguei 45 no almoço", "80 de gasolina no débito", "🍕 45 no Sabor Mineiro, pix", "caiu o \
+"paguei 32 no lanche", "60 de estacionamento no débito", "🍔 28 na Lanchonete Central, pix", "caiu o \
 salário", "a loja devolveu os 90 do sapato", a list of purchases. So is money put aside for something, or taken back from \
 there ("coloquei 200 na reserva"). The amount may be missing ("comprei gás"), and it may be said to \
 the other person. So is a purchase in installments that is still being paid, told by what is left of \
-it ("a TV é 200 por mês, faltam 4 de 10").
-- "unsure": money may have changed hands, and the message does not settle it ("200 do encanador", \
+it ("o celular é 150 por mês, restam 3 de 12").
+- "unsure": money may have changed hands, and the message does not settle it ("350 do pintor", \
 "o conserto ficou em 300", "devolvi a cadeira").
-- "request": it wants what only nheww does: a figure, a list or a file of the ledger ("quanto gastamos \
-no mercado?", "me manda os gastos de março em Excel", "quanto ainda dá pra gastar com roupa?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito", \
-"o #31 foi do Bruno"), deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), the \
+- "request": it wants what only nheww does: a figure, a list or a file of the ledger ("quanto foi \
+de farmácia?", "me manda os gastos de março em Excel", "quanto ainda posso gastar com roupa?"), a correction or a detail of an entry ("foi 38, não 83", "esse foi no crédito", \
+"o #31 foi do Bruno"), deleting entries or bringing one back ("apaga o cinema de sábado", "apaga tudo de agosto"), the \
 receipt of an entry ("me mostra o comprovante do #31"), a category to be created, renamed, merged or removed, the most to spend in \
 a month on something ("no máximo 350 por mês com roupa", "a cota de roupa agora é 400"), something paid or received every month to be expected, changed or \
 ended ("a academia é 90 todo dia 10", "todo mês pago 90 de academia"), or that there was none of it \
 this month ("este mês não teve aula de violão"), a meta, which is an amount to save for something, to be created or \
 changed ("queremos juntar 8 mil para o carro", "a meta do carro agora é 9 mil", and only "o carro vai ser 9 mil" \
 once there is a meta for it), or how far it is, a bank account or a credit card to be registered, changed or \
-removed ("cadastra minha conta do Banco Sol", "o cartão agora vence dia 12"), or a relatório, which is something about the money to be told again and again, to be \
-created, changed, paused or removed ("todo domingo me conta quanto gastamos", "passa o relatório de domingo para as 10"). Or it goes on from what nheww has just answered, whoever asked: \
+removed ("cadastra minha poupança do Banco Norte", "o vencimento do cartão passou para o dia 8"), or a relatório, which is something about the money to be told again and again, to be \
+created, changed, paused or removed ("toda sexta me diz quanto já foi de feira", "manda o relatório da feira mais cedo, às 7"). Or it goes on from what nheww has just answered, whoever asked: \
 after an answer of nheww's, a question about the household's money is to nheww, from either of them ("e em outubro?", \
-"e o que gastamos no sábado?", "e o Bruno?").
+"e quanto foi no sábado?", "e o Bruno?").
 - "answer": it answers one of the open questions of nheww, or corrects or adds to what that \
 conversation is about, also to leave it ("deixa pra lá"). Anyone may answer. A short message that \
 only makes sense as an answer ("pix", "250", "sim", "era \
@@ -78,8 +78,8 @@ remédio") answers the question it fits, \
 unless it goes on from what the other person has just said. Give the number of that conversation in \
 "thread", or 0 when it fits more than one and does not say which.
 - "talk": everything else, whatever numbers it has. A time, a date, an address. A price, a quote or \
-an offer that nobody has paid ("o encanador cobra 200", "vi a TV por 2.000"). A debt or a promise \
-("te devo 50"). A plan or a wish ("vou comprar uma TV em 10x", "amanhã pago a luz", "a gente precisa economizar"). Something that \
+an offer that nobody has paid ("o pintor cobra 350", "vi a TV por 2.000"). A debt or a promise \
+("te devo 50"). A plan or a wish ("vou comprar um sofá em 6x", "amanhã pago a luz", "a gente precisa economizar"). Something that \
 ran out ("acabou o gás"). A favor or a chore ("apaga a luz da sala"). What one person asks the other \
 ("você pagou a luz?", "quanto deu o almoço?"). A greeting, thanks, a joke.
 
