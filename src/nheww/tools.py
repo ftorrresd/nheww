@@ -35,7 +35,7 @@ from .cartoes import Cartao, Cartoes, Fatura
 from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
 from .contas import Contas
-from .cotas import Cotas
+from .cotas import Cotas, Use
 from .db import QueryRejected
 from .documents import MAX_LINES, days_in
 from .happened import Differ, Happened, Printed, chosen, day_labels, happened, zone_of
@@ -440,7 +440,8 @@ class GetFigures(Args):
 by person and by payment method, and month by month when it has several whole months. Of a period \
 that has not begun ("como fica janeiro?"): what is expected in, what is already committed and what \
 is free. Of this month also what it still expects until its end. For one month, \
-`cotas` are the most the household means to spend on some categories. The app shows these same \
+`cotas` are the most the household means to spend on some categories. An entry with categories in \
+two cotas counts whole in each, so never add cotas up: `cotas_together` has each entry once. The app shows these same \
 figures, so whatever is among them comes from here. Call it once for each period to compare. Transfers and deleted entries are in none of them."""
 
     period: Annotated[Period, BeforeValidator(_period), WithJsonSchema({"type": "string"})] = Field(
@@ -1028,6 +1029,11 @@ def _between(draft: Mapping[str, Any]) -> Differ | None:
 def _reais(cents: int) -> str:
     """-50005 -> "-500.05"."""
     return f"{'-' if cents < 0 else ''}{abs(cents) // 100}.{abs(cents) % 100:02d}"
+
+
+def _used(of: Use) -> dict[str, str]:
+    left = {"left": _reais(of.left)} if of.left >= 0 else {"over_by": _reais(-of.left)}
+    return {"limit": _reais(of.limit), "spent": _reais(of.spent), **left}
 
 
 def _three(seen: Outlook | InMonth, state: str) -> dict[str, Any]:
@@ -2034,19 +2040,12 @@ class Toolbox:
             )
         if kept := self.cotas.of(period, today=today):
             told["cotas"] = [
-                {
-                    "categories": list(one.terms.names),
-                    "limit": _reais(one.limit),
-                    "spent": _reais(one.spent),
-                    **(
-                        {"left": _reais(one.left)}
-                        if one.left >= 0
-                        else {"over_by": _reais(-one.left)}
-                    ),
-                }
+                {"categories": list(one.terms.names), **_used(one)}
                 for one in kept.cotas
                 if set(only.get("categories", ())) <= set(one.terms.categories)
             ]
+            if len(told["cotas"]) > 1 and not a.category:
+                told["cotas_together"] = _used(kept.together)
             self.run.found = self.run.found or bool(told["cotas"])
         if state == "running":
             told["note"] = (

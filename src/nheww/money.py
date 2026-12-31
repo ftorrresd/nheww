@@ -153,6 +153,16 @@ class Part:
 
 
 @dataclass(frozen=True)
+class Filed:
+    """What was spent on the lançamentos that have these categorias, all of them and no other. Each lançamento is in one
+    of these only, so any of them can be added up."""
+
+    categories: frozenset[int]  # none: it has none
+    spending: int
+    entries: int
+
+
+@dataclass(frozen=True)
 class Figures:
     """In cents. The people and the methods add up to `spending` each; the categorias do too, but for a lançamento
     that has several, which is in each of them. Largest first; the ones that got back more than was spent
@@ -288,6 +298,24 @@ class Money:
             if last < period.last
             else 0,
         )
+
+    def filed(self, period: Period, today: date | None = None) -> list[Filed]:
+        """The spending of a period by the categorias that each lançamento has together, for what is made of several
+        categorias and has each lançamento once (cotas.py). `today`: as in `figures`."""
+        rows = self._db.rows(
+            f"SELECT {filing.listed()} AS filed, sum(spent) AS spent, count(*) AS entries"
+            f" FROM ({_COUNTED}) t WHERE spent <> 0 GROUP BY 1",
+            period.first,
+            self._counts_until(period, today or self._db.today()),
+        )
+        return [
+            Filed(
+                frozenset(int(one) for one in (row["filed"] or "").split(",") if one),
+                row["spent"],
+                row["entries"],
+            )
+            for row in rows
+        ]
 
     def _counts_until(self, period: Period, today: date) -> date:
         """The last day of a period that is in its figures."""

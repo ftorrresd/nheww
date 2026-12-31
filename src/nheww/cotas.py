@@ -1,9 +1,11 @@
 """Cotas: the most the casa means to spend in a month on one or more categorias. They warn, and never
 hold anything up.
 
-**What one has used** is what money.py says was spent on its categorias in the month, added up: the
-Painel, the line at the top of the conversa, the notifications and nheww's answers all take it from
-`Cotas.of`. It has no name of its own: it is called by its categorias.
+**What one has used** is what money.py says was spent in the month on the lançamentos that have any of its
+categorias, each once: the Painel, the line at the top of the conversa, the notifications and nheww's answers
+all take it from `Cotas.of`. A lançamento with categorias in two cotas counts whole in each, so what they used
+is never added up: all of them together (`Month.together`) are asked of the lançamentos too, and have each once.
+A cota has no name of its own: it is called by its categorias.
 
 **Months.** A cota is kept as it is from a month on. A change is written for this month, and goes on for
 the coming ones; the months before keep the limit and the categorias they had, and a cota that was
@@ -28,13 +30,15 @@ person does to the cotas or the categorias themselves (`by_hand`) tells nobody e
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
 
-from .money import Figures, Listed, Money, NoSuchFigure, Period
+from .money import Filed, Listed, Money, NoSuchFigure, Period
 from .store import Store
+from .text import normalize
 
 THRESHOLDS = (80, 100)  # per cent
 OUTSIDE = "Fora das cotas"
@@ -110,16 +114,13 @@ class Cota(Use):
 
 @dataclass(frozen=True)
 class Month:
-    """The cotas of a month, and what was spent in none of them."""
+    """The cotas of a month, all of them together, and what was spent in none of them."""
 
     cotas: list[Cota]
+    together: Use  # each lançamento once, against the sum of their limits
     outside: int
     outside_entries: int
     outside_names: list[str]  # of the categorias
-
-    @property
-    def together(self) -> Use:
-        return Use(sum(one.spent for one in self.cotas), sum(one.limit for one in self.cotas))
 
 
 class Cotas:
@@ -161,28 +162,35 @@ class Cotas:
             )
         return found
 
-    def of(
-        self, period: Period, figures: Figures | None = None, today: date | None = None
-    ) -> Month | None:
+    def of(self, period: Period, today: date | None = None) -> Month | None:
         """None for what is not one month that began: what a coming one has is only committed, and its
-        cotas are not shown until it begins. `figures`: those of that period, if they are known.
-        `today`: as of another day than this one."""
+        cotas are not shown until it begins. `today`: as of another day than this one."""
         today = today or self._db.today()
         if period.kind != "month" or period.state(today) == "coming":
             return None
         terms = self.terms(period.text)
         if not terms:
-            return Month([], 0, 0, [])
-        parts = (figures or self._money.figures(period, today)).categories
-        spent = {part.key: part.spending for part in parts}
+            return Month([], Use(0, 0), 0, 0, [])
+        filed = self._money.filed(period, today)
         covered = {category for one in terms for category in one.categories}
-        rest = [part for part in parts if part.key not in covered]
+        rest = [some for some in filed if covered.isdisjoint(some.categories)]
         return Month(
-            [Cota(sum(spent.get(c, 0) for c in one.categories), one.limit, one) for one in terms],
-            sum(part.spending for part in rest),
-            sum(part.entries for part in rest),
-            [part.name or NO_CATEGORY for part in rest],
+            [Cota(_spent(filed, one.categories), one.limit, one) for one in terms],
+            Use(_spent(filed, covered), sum(one.limit for one in terms)),
+            sum(some.spending for some in rest),
+            sum(some.entries for some in rest),
+            self._names(rest),
         )
+
+    def _names(self, filed: Sequence[Filed]) -> list[str]:
+        """Of the categorias of these lançamentos, the one with most spending first."""
+        spent: dict[int | None, int] = defaultdict(int)
+        for some in filed:
+            for category in some.categories or (None,):
+                spent[category] += some.spending
+        names = {row["id"]: row["name"] for row in self._db.rows("SELECT id, name FROM categories")}
+        found = [(-cents, names.get(category, NO_CATEGORY)) for category, cents in spent.items()]
+        return [name for _, name in sorted(found, key=lambda one: (one[0], normalize(one[1])))]
 
     def now(self) -> Month:
         month = self.of(Period.month(self._db.today()))
@@ -379,6 +387,11 @@ class Cotas:
                 )
                 found.append((one, at))
         return found
+
+
+def _spent(filed: Sequence[Filed], categories: Collection[int]) -> int:
+    """On the lançamentos that have any of these, each once."""
+    return sum(some.spending for some in filed if not some.categories.isdisjoint(categories))
 
 
 def _without(
