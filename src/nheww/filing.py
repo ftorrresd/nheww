@@ -126,6 +126,40 @@ def move(db: Database, source: int, target: int) -> None:
         db.run(f"UPDATE {table} SET category_id = ?2 WHERE category_id = ?1", source, target)
 
 
+# Conditions on a row `x` of one of the two tables: what has it has no other categoria.
+_ALONE = "NOT EXISTS (SELECT 1 FROM {table} o WHERE {one} AND o.category_id <> x.category_id)"
+ALONE_ENTRY = _ALONE.format(
+    table="transaction_categories", one="o.transaction_id = x.transaction_id"
+)
+ALONE_FIXO = _ALONE.format(
+    table="fixo_categories", one="o.fixo_id = x.fixo_id AND o.month = x.month"
+)
+
+
+def leave(db: Database, source: int, target: int | None) -> list[int]:
+    """Nothing has `source` any more. A gasto, an estorno or a fixo that is a gasto and has no other gets `target`: whoever
+    calls it saw to it that there is one if any needs it (removing.py). -> the lançamentos that got it."""
+    moved = []
+    if target is not None:
+        set_it = "SET category_id = ?2 WHERE category_id = ?1 AND"
+        moved = db.rows(
+            f"UPDATE transaction_categories AS x {set_it} {ALONE_ENTRY}"
+            f" AND EXISTS (SELECT 1 FROM transactions WHERE id = x.transaction_id AND kind IN {IN_CATEGORIES})"
+            " RETURNING transaction_id",
+            source,
+            target,
+        )
+        db.run(
+            f"UPDATE fixo_categories AS x {set_it} {ALONE_FIXO}"
+            f" AND EXISTS (SELECT 1 FROM fixos WHERE id = x.fixo_id AND kind IN {IN_CATEGORIES})",
+            source,
+            target,
+        )
+    db.run("DELETE FROM transaction_categories WHERE category_id = ?1", source)
+    db.run("DELETE FROM fixo_categories WHERE category_id = ?1", source)
+    return [row["transaction_id"] for row in moved]
+
+
 def same(some: Collection[Any], others: Collection[Any]) -> bool:
     """Are they the same categorias? Their order says nothing of what a lançamento is."""
     return set(some) == set(others)

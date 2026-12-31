@@ -202,7 +202,6 @@ async def test_a_fixo_gets_one_more_and_keeps_the_other(casa, ana):
     rent = await make(ana)
     more = {"fixo": rent, "more_categories": ["Presentes"]}
     await told(casa, ana, "@nheww o aluguel também é presente", use(("save_fixo", more)), say("-"))
-    await take(ana)
     assert (await listed(ana))[0]["category"] == "Casa, Presentes"
 
 

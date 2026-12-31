@@ -5,8 +5,8 @@ an error message it can correct, and every call (good or bad) is written to the 
 
 Nothing here destroys anything. An entry is excluded by a person, in the app (exclusion.py, which
 nothing here imports): offer_exclusion only puts the entry in the conversa with the button. Likewise two categories
-are merged by a person (categories.py, offer_merge), and a category, a cota or a meta is removed and a fixo ended by one
-(offer_removal; for a fixo, ending.py).
+are merged by a person, and a category, a cota or a meta is removed and a fixo ended by one (categories.py, ending.py):
+offer_removal puts the button there.
 What the casa keeps (categories, cotas, fixos, metas) nheww creates and changes for whoever asks (save_*). What is
 created has only what people said (Toolbox._refuse_guess, asked.py), and each leaves a line in the conversa that says
 what it was before and opens its form (Toolbox._kept).
@@ -651,16 +651,6 @@ class SaveCategory(Args):
     )
 
 
-class OfferMerge(Args):
-    """Shows in the chat the button that merges two categories, when a person asked for it: all the \
-entries of one go to the other, and it leaves the list."""
-
-    category: str = Field(
-        description="The one that leaves the list: the one with fewer entries, unless they said."
-    )
-    into: str = Field(description="The one that stays, with the entries of both.")
-
-
 class SaveCota(Args):
     """Sets a cota, the most they mean to spend in a month on some categories, or changes one. One that joins other \
 cotas has a name and a limit of its own. Only when somebody asks for it."""
@@ -729,12 +719,17 @@ already count."""
 
 
 class OfferRemoval(Args):
-    """Shows in the chat the button that removes a category, a cota or a meta, or ends a fixo. It does nothing by \
-itself: only a person can, by pressing it."""
+    """Shows in the chat the button that removes a category, a cota or a meta, merges a category into another, or ends a \
+fixo. It does nothing by itself: only a person can, by pressing it."""
 
     what: Literal["category", "cota", "meta", "fixo"]
     name: str = Field(
         description='As it is listed; of a cota, its name or a category in it; of a fixo, its number, "F2".'
+    )
+    into: str | None = Field(
+        None,
+        description="Only to merge a category: the one that stays, with the entries of both. `name` is then the one with "
+        "fewer entries, unless they said.",
     )
     from_month: MonthSaid | None = Field(
         None, description="Of a fixo: the first month without it, YYYY-MM, when they say."
@@ -928,7 +923,6 @@ _TOOLS: dict[str, type[Args]] = {
     "dismiss_previsto": DismissPrevisto,
     "save_meta": SaveMeta,
     "offer_removal": OfferRemoval,
-    "offer_merge": OfferMerge,
     "move_meta_money": MoveMetaMoney,
     "correct_meta_money": CorrectMetaMoney,
     "remember": Remember,
@@ -952,7 +946,6 @@ _ORDERS = (
     "save_cota",
     "save_fixo",
     "offer_removal",
-    "offer_merge",
     "dismiss_previsto",
     "save_meta",
     "move_meta_money",
@@ -2699,7 +2692,7 @@ class Toolbox:
             return self._change_category(a)
         except CategoryTaken as exc:
             raise StoreError(
-                f"Nothing was done: there is a category {exc.name!r} already. Say so. Two are merged with offer_merge, "
+                f"Nothing was done: there is a category {exc.name!r} already. Say so. Two are merged with offer_removal, "
                 "only if they ask for it."
             ) from exc
 
@@ -2903,25 +2896,6 @@ class Toolbox:
         self._kept(f"Cota alterada: {new.name}. {before_and_after(changes)}", "cota", was.id)
         return was.id
 
-    async def _offer_merge(self, a: OfferMerge) -> dict:
-        source, target = (self.store.find_category(name) for name in (a.category, a.into))
-        if source is None or target is None:
-            missing = a.category if source is None else a.into
-            raise StoreError(f"There is no category {missing!r}. {self._known()}")
-        if source["id"] == target["id"]:
-            raise StoreError(f"Both names are the same category, {source['name']!r}: say so.")
-        offers = [item for item in self.run.outbox if isinstance(item, OutMerge)]
-        if not any(item.source == source["id"] for item in offers):
-            if len(offers) == MAX_OFFERS:
-                raise StoreError(f"At most {MAX_OFFERS} merges are offered at once.")
-            self.run.outbox.append(OutMerge(source["id"], target["id"]))
-        return {
-            "ok": True,
-            "status": "Nothing was merged: only the button does that. It will be shown under your "
-            "reply, with which one goes where.",
-            "your_reply": "Only this: 'Para juntar, é só confirmar abaixo, Ana.'",
-        }
-
     async def _save_fixo(self, a: SaveFixo) -> dict:
         self._refuse_after_asking()
         try:
@@ -3083,13 +3057,28 @@ class Toolbox:
             "your_reply": "Only this: 'É só confirmar no botão abaixo, Ana.'",
         }
 
-    def _put(self, offer: OutFixo | OutRemoval) -> None:
+    def _put(self, offer: OutFixo | OutMerge | OutRemoval) -> None:
         """A button under the reply, once."""
-        offers = [item for item in self.run.outbox if isinstance(item, OutFixo | OutRemoval)]
+        offers = [
+            item for item in self.run.outbox if isinstance(item, OutFixo | OutMerge | OutRemoval)
+        ]
         if offer not in offers:
             if len(offers) == MAX_OFFERS:
                 raise StoreError(f"At most {MAX_OFFERS} are offered at once.")
             self.run.outbox.append(offer)
+
+    def _offer_merge(self, source: dict, target: dict) -> dict:
+        if source["id"] == target["id"]:
+            raise StoreError(f"Both names are the same category, {source['name']!r}: say so.")
+        merging = [item.source for item in self.run.outbox if isinstance(item, OutMerge)]
+        if source["id"] not in merging:
+            self._put(OutMerge(source["id"], target["id"]))
+        return {
+            "ok": True,
+            "status": "Nothing was merged: only the button does that. It will be shown under your "
+            "reply, with which one goes where.",
+            "your_reply": "Only this: 'Para juntar, é só confirmar abaixo, Ana.'",
+        }
 
     async def _offer_removal(self, a: OfferRemoval) -> dict:
         if a.what == "fixo":
@@ -3104,8 +3093,12 @@ class Toolbox:
             )
         if a.what == "category":
             found = self.store.find_category(a.name)
-            if found is None:
-                raise StoreError(f"There is no category {a.name!r}. {self._known()}")
+            into = self.store.find_category(a.into) if a.into else None
+            if found is None or (a.into and into is None):
+                missing = a.name if found is None else a.into
+                raise StoreError(f"There is no category {missing!r}. {self._known()}")
+            if into is not None:
+                return self._offer_merge(found, into)
             of, said = Opens("category", found["id"]), f"Remover a categoria {found['name']}?"
         elif a.what == "cota":
             cota = self._cota(a.name)

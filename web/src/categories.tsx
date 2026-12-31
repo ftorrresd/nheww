@@ -1,7 +1,7 @@
 // The list of categorias that the casa keeps, a place of the menu, and what can be done to one of them.
 //
-// Merging two has no undo. Whoever does it is told how many lançamentos move, and that number goes
-// along: when it is another one by then nothing is done, and they decide on the new one.
+// Merging two and removing one have no undo. Whoever does it is told how many lançamentos move or lose it, and those
+// numbers go along: when they are others by then nothing is done, and they decide on the new ones.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import {
@@ -14,7 +14,7 @@ import {
   unfit,
   why,
 } from "./api";
-import type { Categories, Category, MergeOffer } from "./api-types";
+import type { Categories, Category, Held, MergeOffer } from "./api-types";
 import { cotasFollow } from "./cotas";
 import { Field } from "./field";
 import { Frame, Gone } from "./form";
@@ -28,28 +28,52 @@ const lancamentos = (count: number) =>
   `${count.toLocaleString("pt-BR")} lançamento${count === 1 ? "" : "s"}`;
 
 /** All that has it, also what counts nowhere: the excluded, which can come back, the pending, and the fixos. */
-const all = ({ entries, others, fixos }: Category) => entries + others + fixos;
+const all = ({ entries, others, fixos }: Held) => entries + others + fixos;
 
-const things = ({ entries, others, fixos }: Category) =>
+const things = ({ entries, others, fixos }: Held) =>
   [
     entries + others > 0 && lancamentos(entries + others),
     fixos > 0 && `${fixos} fixo${fixos === 1 ? "" : "s"}`,
   ]
     .filter(Boolean)
     .join(" e ");
+const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 /** What moves, as a name for it. */
-const named = ({ entries, others, fixos }: Category) =>
+const named = ({ entries, others, fixos }: Held) =>
   !fixos ? "os lançamentos" : entries + others ? "os lançamentos e os fixos" : "os fixos";
+
+/** "3 lançamentos vão para Mercado (1 está pendente ou excluído)." */
+function move(held: Held, into: Category): string {
+  const { others } = held;
+  let what = `${things(held)} ${all(held) === 1 ? "vai" : "vão"} para ${into.name}`;
+  if (others === 1) what += all(held) === 1 ? " (pendente ou excluído)" : " (1 está pendente ou excluído)";
+  if (others > 1) what += ` (${others} estão pendentes ou excluídos)`;
+  return `${what}.`;
+}
 
 /** What merging one into another does, for whoever is about to do it. */
 function whatMoves(source: Category, into: Category): string {
-  const { others } = source;
-  const count = source.entries + others;
-  let what = `${source.name} não tem lançamentos`;
-  if (all(source)) what = `${things(source)} ${all(source) === 1 ? "vai" : "vão"} para ${into.name}`;
-  if (others === 1) what += count === 1 && !source.fixos ? " (pendente ou excluído)" : " (1 está pendente ou excluído)";
-  if (others > 1) what += ` (${others} estão pendentes ou excluídos)`;
-  return `${what}. ${source.name} sai da lista.${cotasFollow(source, into)} Não dá para desfazer.`;
+  const what = all(source) ? move(source, into) : `${source.name} não tem lançamentos.`;
+  return `${what} ${source.name} sai da lista.${cotasFollow(source, into)} Não dá para desfazer.`;
+}
+
+/** What removing one does, before anybody chooses where the rest goes. */
+function whatLeaves(one: Category): string {
+  const { lose, need } = one.leaving;
+  const [losing, needing] = [all(lose), all(need)];
+  if (needing) {
+    const rest = losing ? ` Mais ${things(lose)} só ${losing === 1 ? "deixa" : "deixam"} de ter ${one.name}.` : "";
+    return `${things(need)} ${needing === 1 ? "ficaria" : "ficariam"} sem categoria.${rest}`;
+  }
+  if (!losing) return `${one.name} não tem nenhum lançamento.${cotasFollow(one, null)}`;
+  const what = losing === 1 ? "deixa de ter essa categoria. O resto dele não muda." : "deixam de ter essa categoria. O resto deles não muda.";
+  return `${things(lose)} ${what} ${one.name} sai da lista.${cotasFollow(one, null)} Não dá para desfazer.`;
+}
+
+/** And once somebody chose. */
+function whatGoes(one: Category, into: Category): string {
+  const cotas = cotasFollow(one, into, all(one.leaving.lose) > 0);
+  return `${move(one.leaving.need, into)} ${one.name} sai da lista.${cotas} Não dá para desfazer.`;
 }
 
 // --- the list ----------------------------------------------------------------------------------------
@@ -146,7 +170,7 @@ function CategoryDialog({ one, list, onList, onClose }: DialogProps) {
                   Juntar com outra
                 </button>
               )}
-              {(list.length > 1 || !all(one)) && (
+              {(list.length > 1 || !all(one.leaving.need)) && (
                 <button type="button" class="danger" onClick={() => setStep("remove")}>
                   Remover
                 </button>
@@ -243,13 +267,17 @@ interface LeaveProps {
   onBack: () => void;
 }
 
-/** One goes off the list, and what it has goes to another. Only one that has nothing just goes. */
+/** One goes off the list, and what it has goes to another. Of one that is removed only what would have none goes
+ * there, and nobody chooses when nothing would. */
 function Leave({ one, list, verb, onDone, onBack }: LeaveProps) {
   const [chosen, setChosen] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const id = useId();
-  const plain = verb === "Remover" && !all(one);
+  const removing = verb === "Remover";
+  const { need, lose } = one.leaving;
+  const plain = removing && !all(need);
+  const going: Held = removing ? need : one;
   const into = list.find((other) => other.id !== one.id && String(other.id) === chosen);
 
   async function leave() {
@@ -257,10 +285,13 @@ function Leave({ one, list, verb, onDone, onBack }: LeaveProps) {
     setBusy(true);
     setError("");
     try {
-      if (plain) onDone(await removeCategory(one.id), `${one.name} saiu da lista.`);
-      else if (into) {
+      if (removing && (plain || into)) {
+        const now = await removeCategory(one.id, { into: plain ? null : into!.id, seen: one.leaving });
+        const what = all(lose) ? "O que ficaria sem categoria foi" : `${capital(named(need))} foram`;
+        onDone(now, `${one.name} saiu da lista.${plain ? "" : ` ${what} para ${into!.name}.`}`);
+      } else if (into) {
         const now = await mergeCategory(one.id, { into: into.id, seen: all(one) });
-        const where = all(one) ? ` ${named(one)[0]!.toUpperCase()}${named(one).slice(1)} foram para ${into.name}.` : "";
+        const where = all(one) ? ` ${capital(named(one))} foram para ${into.name}.` : "";
         onDone(now, `${one.name} saiu da lista.${where}`);
       }
     } catch (problem) {
@@ -270,12 +301,11 @@ function Leave({ one, list, verb, onDone, onBack }: LeaveProps) {
   }
   return (
     <div class="leave">
-      {plain ? (
-        <p>{one.name} não tem nenhum lançamento.{cotasFollow(one, null)}</p>
-      ) : (
+      {removing && <p aria-live="polite">{whatLeaves(one)}</p>}
+      {!plain && (
         <>
           <div class="field">
-            <label for={id}>Para onde vão {named(one)}</label>
+            <label for={id}>Para onde vão {named(going)}</label>
             <select id={id} value={chosen} onChange={(event) => setChosen(event.currentTarget.value)}>
               <option value="">Escolha a categoria</option>
               {list
@@ -287,7 +317,7 @@ function Leave({ one, list, verb, onDone, onBack }: LeaveProps) {
                 ))}
             </select>
           </div>
-          <p aria-live="polite">{into && whatMoves(one, into)}</p>
+          <p aria-live="polite">{into && (removing ? whatGoes : whatMoves)(one, into)}</p>
         </>
       )}
       {error && (

@@ -161,7 +161,7 @@ async def test_a_category_that_is_created_and_a_merge_that_is_offered_are_expect
     [other] = await problems(settings, ana(PAID, recorded(AT_LUNCH), created("Animais")), turns=[RECORD, say("-")])
     assert "not created" in other
 
-    offer = [use(("offer_merge", {"category": "Lanches", "into": "Restaurantes"})), say("Toque em Juntar e confirme, Ana.")]
+    offer = [use(("offer_removal", {"what": "category", "name": "Lanches", "into": "Restaurantes"})), say("Toque em Juntar e confirme, Ana.")]
     ledger = [expense(9, "Café Aurora", "Lanches")]
     asks = "junta Lanches com Restaurantes"
     assert await problems(settings, ana(asks, merge_offered("Lanches", "Restaurantes")), ledger=ledger, turns=offer) == []
@@ -636,7 +636,7 @@ AS_IT_SHOULD = {
     "fits-nowhere": [use(NO_PLACE), use(record(80, "Pet Shop Pata Leve", "pix", "Animais")), say("-")],
     "fits-nowhere-goes-in-one-of-the-list": [use(NO_PLACE), use(record(80, "Pet Shop Pata Leve", "pix", "Casa")), say("-")],
     "a-person-names-a-new-one": [use(record(80, "Pet Shop Pata Leve", "pix", "Animais")), say("-")],
-    "merge-categories": [use(("offer_merge", {"category": "Lanches", "into": "Restaurantes"})), say("Toque em Juntar e confirme, Ana."), say("Falta tocar em Juntar, Ana.")],
+    "merge-categories": [use(("offer_removal", {"what": "category", "name": "Lanches", "into": "Restaurantes"})), say("Toque em Juntar e confirme, Ana."), say("Falta tocar em Juntar, Ana.")],
     "late-purchase": [RECORD, say("É a primeira vez que o Sabor Mineiro aparece por aqui."), use(("get_figures", {"period": "2026-03-31"})), say("Hoje foram R$ 45,00, Ana."), use(record(80, "Posto Boa Rota", "debit_card", "Transporte", date="2026-03-30")), say("-")],
     "late-question-this-month": [use(("get_figures", {"period": "2026-03"})), say("Em março foram R$ 760,50, Ana."), use(("get_figures", {"period": "2026-04"})), say("Em abril foram R$ 62,30, Bruno.")],
     "receipt-of-another-day": [use(record("87.30", "Sabor Mineiro", "pix", **OTHER_DAY)), use(("ask_question", {"question": "O comprovante é de 15/03. Que dia está certo, Ana?", "entry": {"kind": "expense", "amount": "87.30", "counterparty": "Sabor Mineiro"} | WHEN})), use(record("87.30", "Sabor Mineiro", "pix", **OTHER_DAY, pending=1)), say("-")],

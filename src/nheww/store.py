@@ -14,7 +14,7 @@ import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
@@ -29,6 +29,7 @@ from .filing import IN_CATEGORIES
 from .models import Activity, Atalho, Device, Inbound, Opens, User
 from .parcelas import Plan, begun, day_of, each_of, plan, split
 from .places import Place
+from .removing import draft_left
 from .text import entry_card, normalize, shortened, to_plain
 
 # The shape of a transaction everywhere outside this module (tool results, prompts). The two
@@ -127,7 +128,7 @@ class CategoryTaken(StoreError):
     """Another categoria has that name."""
 
     def __init__(self, name: str) -> None:
-        super().__init__(f"Category {name!r} already exists. Two can be merged: offer_merge.")
+        super().__init__(f"Category {name!r} already exists. Two can be merged: offer_removal.")
         self.name = name
 
 
@@ -204,6 +205,11 @@ def _cents(amount: Decimal | int | float | str) -> int:
 
 # What was said longer ago than this is no part of the talk a message comes in.
 TALK_HOURS = 12
+
+
+def _called(names: Iterable[str], slug: str, new: str) -> list[str]:
+    """These categorias, with the `new` name in the place of the one that is `slug`, and none twice."""
+    return list(dict.fromkeys(new if normalize(one) == slug else one for one in names))
 
 
 def _reais(cents: int) -> str:
@@ -601,37 +607,62 @@ class Store:
         """What holds the name of a categoria, and not its id, says the new one: pending entries,
         the options of their questions, and the history of lançamentos."""
         same = normalize(old)
+        self._drafts_say(same, lambda draft: _called(draft["categories"], same, new))
+        self._options_say(same, new)
+        self._history_says(same, new)
 
-        def now_called(names: Sequence[str]) -> list[str]:
-            return list(dict.fromkeys(new if normalize(one) == same else one for one in names))
+    def category_left(self, old: str, new: str | None, moved: Collection[int]) -> None:
+        """The same when `old` leaves the list: a pending entry loses it, and one that needs another has `new`. So
+        do the options of the questions, if there is a `new`, and the history of the lançamentos that `moved` there.
+        That of the others goes on saying what they had."""
+        same = normalize(old)
 
+        def without(draft: dict[str, Any]) -> list[str]:
+            left, needs = draft_left(draft, same)
+            return [new] if needs and new is not None else left
+
+        self._drafts_say(same, without)
+        if new is not None:
+            self._options_say(same, new)
+            self._history_says(same, new, moved)
+
+    def _drafts_say(self, slug: str, now: Callable[[dict[str, Any]], list[str]]) -> None:
         for row in self.db.rows(
             "SELECT id, message_id, draft FROM pending_entries"
             " WHERE EXISTS (SELECT 1 FROM json_each(draft, '$.categories') WHERE normalize(value) = ?1)",
-            same,
+            slug,
         ):
             self.db.run(
                 "UPDATE pending_entries SET draft = ?2 WHERE id = ?1",
                 row["id"],
-                row["draft"] | {"categories": now_called(row["draft"]["categories"])},
+                row["draft"] | {"categories": now(row["draft"])},
             )
             if row["message_id"] is not None:
                 self._changed(row["message_id"])
+
+    def _options_say(self, slug: str, new: str) -> None:
         for row in self.db.rows(
             "SELECT id, options FROM questions WHERE status = 'open' AND pending_id IS NOT NULL"
         ):
             # Each one keeps its place: a tap says the number of the option.
-            options = [new if normalize(one) == same else one for one in row["options"]]
+            options = [new if normalize(one) == slug else one for one in row["options"]]
             if options != row["options"]:
                 self.db.run("UPDATE questions SET options = ?2 WHERE id = ?1", row["id"], options)
                 self._question_changed(row["id"])
+
+    def _history_says(self, slug: str, new: str, of: Collection[int] | None = None) -> None:
+        """`of`: only that of these lançamentos and their purchases."""
         for row in self.db.rows(
-            "SELECT id, fields FROM entry_changes WHERE instr(fields, ?1)", json.dumps("categories")
+            "SELECT id, fields FROM entry_changes WHERE instr(fields, ?1) AND (?2 IS NULL"
+            " OR transaction_id IN (SELECT value FROM json_each(?2)) OR purchase_id IN"
+            " (SELECT purchase_id FROM transactions WHERE id IN (SELECT value FROM json_each(?2))))",
+            json.dumps("categories"),
+            None if of is None else list(of),
         ):
             fields = []
             for one in row["fields"]:
                 if one["field"] == "categories":
-                    names = {side: now_called(one[side]) for side in ("before", "after")}
+                    names = {side: _called(one[side], slug, new) for side in ("before", "after")}
                     if names["before"] == names["after"]:
                         continue  # from one to the other, and now they are the same
                     one = one | names
@@ -1778,6 +1809,9 @@ class Store:
             if had := back.get("category_ids"):
                 there = {row["id"] for row in self.db.rows("SELECT id FROM categories")}
                 back["category_ids"] = [number for number in had if number in there]
+                kind = back.get("kind", now.get("kind"))
+                if not back["category_ids"] and now["category_ids"] and kind in IN_CATEGORIES:
+                    del back["category_ids"]  # a gasto keeps the ones it has
             back = self._not_since(one, back)
             if not back.keys() >= (OUT & one["before"].keys()):
                 # Brought back since, and perhaps excluded again: that is one thing, and stays whole.
@@ -1821,15 +1855,44 @@ class Store:
 
     def category_moved(self, source: int, target: int) -> None:
         """What a conferência took from a categoria goes back to the one that has the others now."""
+        for one, sides in self._touched_with(source):
+            for side in sides:
+                moved = (target if each == source else each for each in one[side]["category_ids"])
+                one[side]["category_ids"] = list(dict.fromkeys(moved))
+
+    def category_dropped(self, source: int, target: int | None) -> None:
+        """The same when `source` leaves the list: what goes back goes back without it, and a gasto or an estorno
+        that had no other to `target`. Without one, its categorias stay as they are then."""
+        for one, sides in self._touched_with(source):
+            now = self.db.value("SELECT kind FROM transactions WHERE id = ?1", one["id"])
+            for side in sides:
+                left = [each for each in one[side]["category_ids"] if each != source]
+                if not left and one[side].get("kind", now) in IN_CATEGORIES:
+                    if target is None:
+                        for both in ("before", "after"):
+                            one[both].pop("category_ids", None)
+                        break
+                    left = [target]
+                one[side]["category_ids"] = left
+
+    def _touched_with(self, category_id: int) -> Iterator[tuple[dict[str, Any], list[str]]]:
+        """What conferências wrote to lançamentos that had this categoria, and on which sides it is. What is done to each
+        is kept."""
         for row in self.db.rows(
             "SELECT id, touched FROM entry_changes WHERE touched LIKE '%\"category_ids\"%'"
         ):
-            for one in row["touched"]:
-                for side in ("before", "after"):
-                    if source in (had := (one.get(side) or {}).get("category_ids", ())):
-                        moved = (target if each == source else each for each in had)
-                        one[side]["category_ids"] = list(dict.fromkeys(moved))
-            self.db.run("UPDATE entry_changes SET touched = ?2 WHERE id = ?1", row["id"], row["touched"])  # fmt: skip
+            touched, found = row["touched"], False
+            for one in touched:
+                sides = [
+                    side
+                    for side in ("before", "after")
+                    if category_id in (one.get(side) or {}).get("category_ids", ())
+                ]
+                if sides:
+                    found = True
+                    yield one, sides
+            if found:
+                self.db.run("UPDATE entry_changes SET touched = ?2 WHERE id = ?1", row["id"], touched)  # fmt: skip
 
     # The changes of the entries `t`, those of their purchases included.
     _CHANGES = """(h.transaction_id = t.id OR h.purchase_id = t.purchase_id

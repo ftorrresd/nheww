@@ -20,39 +20,43 @@ export const ALL = "lancamentos";
 // In place of a period.
 const ANY = "tudo";
 const COMING = "proximos";
+const NONE = "none"; // what has no categoria
 
 const PAUSE = 250; // ms without a key before what was typed is looked for
 
-type Name = "words" | "category" | "person" | "method" | "kind";
-type Filters = Partial<Record<Name | "period", string>>;
+type Name = "words" | "person" | "method" | "kind";
+/** Of the categorias, a lançamento has all: each is in the address once more, "categoria=3&categoria=7". */
+type Filters = Partial<Record<Name | "period", string>> & { categories?: string[] };
 const IN_ADDRESS: Record<Name, string> = {
   words: "texto",
-  category: "categoria",
   person: "pessoa",
   method: "pagamento",
   kind: "tipo",
 };
+const CATEGORY = "categoria";
 const names = Object.keys(IN_ADDRESS) as Name[];
 
 /** The address of the list with these filters. */
-export function placeOf({ period, ...filters }: Filters): string {
+export function placeOf({ period, categories = [], ...filters }: Filters): string {
   const query = new URLSearchParams();
+  for (const one of categories) query.append(CATEGORY, one);
   for (const name of names) if (filters[name]) query.set(IN_ADDRESS[name], filters[name]);
   return `#/painel/${period || ANY}/${ALL}${query.size ? `?${query}` : ""}`;
 }
 
 function filtersAt(period: string, query: string): Filters {
   const said = new URLSearchParams(query);
-  const filters: Filters = { period: period === ANY ? "" : period };
+  const categories = [...new Set(said.getAll(CATEGORY).filter(Boolean))];
+  const filters: Filters = { period: period === ANY ? "" : period, categories };
   for (const name of names) filters[name] = said.get(IN_ADDRESS[name]) ?? "";
   return filters;
 }
 
 /** The same, as the program is asked for it. */
 export function wantedAt(address: string, query: string): Partial<Search> {
-  const { period, words, ...others } = filtersAt(address, query);
+  const { period, words, categories, ...others } = filtersAt(address, query);
   const set = Object.entries(others).filter(([, value]) => value);
-  return { period: period === COMING ? "coming" : period, words, ...Object.fromEntries(set) };
+  return { period: period === COMING ? "coming" : period, words, categories, ...Object.fromEntries(set) };
 }
 
 interface FullListProps {
@@ -66,7 +70,7 @@ export function FullList({ panel, onEdit }: FullListProps) {
   const { list } = panel;
   const seen = panel.listed;
   const other = list.answers !== list.wanted; // what was asked for is on its way
-  const some = Object.values(filters).some(Boolean);
+  const some = Object.values(filters).some((value) => value?.length);
   return (
     <>
       <h1 tabIndex={-1}>Lançamentos</h1>
@@ -154,7 +158,7 @@ function Waiting({ places }: { places: number[] }) {
  * ones before, so that "back" leaves the list. */
 function Looking({ panel, filters }: { panel: Panel; filters: Filters }) {
   const [offer, setOffer] = useState<Choices>();
-  const [open, setOpen] = useState(() => !!filters.period || names.some((name) => name !== "words" && filters[name]));
+  const [open, setOpen] = useState(() => !!filters.period || !!filters.categories?.length || names.some((name) => name !== "words" && filters[name]));
   const [dating, setDating] = useState(false); // two dates are being chosen
   const [typed, setTyped] = useState(filters.words ?? "");
   const looked = useRef(filters.words); // what the address got from here
@@ -195,16 +199,17 @@ function Looking({ panel, filters }: { panel: Panel; filters: Filters }) {
   }
   periods.push([DATES, "Escolher datas"]);
 
+  const { categories = [] } = filters;
+  const known = (panel.categories.seen?.categories ?? []).map(({ id, name }): [string, string] => [String(id), name]);
+  // Whoever chose one is offered a second. An address may have more, and each is shown.
+  const offered = categories.length === 1 && categories[0] !== NONE ? [...categories, ""] : categories.length ? categories : [""];
+  /** Another in the place of one, or none in it. What is without a categoria has no second one. */
+  const choose = (at: number, value: string) => {
+    const next = offered.map((one, place) => (place === at ? value : one));
+    look({ categories: value === NONE ? [NONE] : next.filter((one) => one && one !== NONE) });
+  };
+
   const selects: { name: Name; label: string; options: [string, string][] }[] = [
-    {
-      name: "category",
-      label: "Categoria",
-      options: [
-        ["", "Todas"],
-        ...(panel.categories.seen?.categories ?? []).map(({ id, name }): [string, string] => [String(id), name]),
-        ["none", "Sem categoria"],
-      ],
-    },
     {
       name: "person",
       label: "Pessoa",
@@ -225,7 +230,7 @@ function Looking({ panel, filters }: { panel: Panel; filters: Filters }) {
       options: [["", "Todos"], ["expense", "Gastos"], ["income", "Receitas"], ["transfer", "Transferências internas"], ["refund", "Estornos"]],
     },
   ];
-  const active = selects.filter(({ name }) => filters[name]).length + (period ? 1 : 0);
+  const active = selects.filter(({ name }) => filters[name]).length + categories.length + (period ? 1 : 0);
   return (
     <>
       <form
@@ -284,6 +289,22 @@ function Looking({ panel, filters }: { panel: Panel; filters: Filters }) {
                 ))}
               </select>
             </label>
+            {offered.map((one, at) => (
+              <label class="field" key={at}>
+                <span>{at ? "E também" : "Categoria"}</span>
+                <select value={one} onChange={(event) => choose(at, event.currentTarget.value)}>
+                  <option value="">{at ? "Nenhuma outra" : "Todas"}</option>
+                  {known
+                    .filter(([value]) => value === one || !categories.includes(value))
+                    .map(([value, name]) => (
+                      <option key={value} value={value}>
+                        {name}
+                      </option>
+                    ))}
+                  {at === 0 && <option value={NONE}>Sem categoria</option>}
+                </select>
+              </label>
+            ))}
             {selects.map(({ name, label, options }) => (
               <label class="field" key={name}>
                 <span>{label}</span>

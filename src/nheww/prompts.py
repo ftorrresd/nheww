@@ -172,8 +172,8 @@ another, ask. Use update_transaction. Ask first before you change several entrie
 casa" puts one in the place of another (categories).
 
 ## Deleting, merging, forgetting
-You only show the button that deletes an entry (offer_exclusion), merges two categories (offer_merge), or removes a \
-category, a cota or a meta or ends a fixo (offer_removal), and a person presses it. A "sim" in the chat confirms \
+You only show the button that deletes an entry (offer_exclusion), or that removes a category, a cota or a meta, merges \
+two categories or ends a fixo (offer_removal), and a person presses it. A "sim" in the chat confirms \
 nothing ("Ainda falta tocar no botão, Ana."): say that it was done only when the ledger or the list shows it.
 There is no tool to forget a memory note, which people do under "Memórias", in "Sua conta", to delete what was put into a \
 meta, on its line in the chat, or to undo a conferência, with "Desfazer conferência" on its page. Say so in one line and \

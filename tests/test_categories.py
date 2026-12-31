@@ -23,6 +23,9 @@ START = [
 ]  # fmt: skip
 
 
+NONE = {"entries": 0, "others": 0, "fixos": 0}
+
+
 async def listed(phone) -> list[dict]:
     answer = await phone.get("/api/categories")
     assert answer.status_code == 200, answer.text
@@ -113,7 +116,7 @@ async def test_a_new_name_shows_everywhere(casa, ana, bruno):
     before = casa.db.ledger
     answer = await bruno.patch(f"/api/categories/{await number(bruno, 'Restaurantes')}", json={"name": "Comer fora", "description": "Bar e restaurante"})
     assert answer.status_code == 200
-    assert (await listed(ana))[0] | {"id": 0} == {"id": 0, "name": "Comer fora", "description": "Bar e restaurante", "entries": 1, "others": 0, "fixos": 0, "cota": None}
+    assert (await listed(ana))[0] | {"id": 0} == {"id": 0, "name": "Comer fora", "description": "Bar e restaurante", "entries": 1, "others": 0, "fixos": 0, "cota": None, "leaving": {"lose": NONE, "need": NONE | {"entries": 1}}}
     assert await lines(ana) == [(lunch, "Comer fora")]
     [_, corrected] = (await ana.get(f"/api/entries/{lunch}")).json()["history"]
     assert corrected["changes"] == [{"what": "Categoria", "before": "Mercado", "after": "Comer fora"}]
@@ -338,7 +341,7 @@ async def test_only_an_expense_needs_a_categoria(casa, ana):
 
 async def test_asked_to_merge_nheww_only_places_the_button(casa, ana, bruno):
     await entry(casa, "Delivery")
-    offer = ("offer_merge", {"category": "delivery", "into": "Restaurantes"})
+    offer = ("offer_removal", {"what": "category", "name": "delivery", "into": "Restaurantes"})
     await tell(casa, ana, "@nheww junta delivery com restaurantes", "a", use(offer), say("Confirme abaixo, Ana."))
     offered = (await items(bruno))[-1]
     assert offered["text"] == "Juntar Delivery com Restaurantes? Fica tudo em Restaurantes." and offered["author"] is None
@@ -363,12 +366,12 @@ async def test_a_button_for_one_that_is_gone_says_so(casa, ana):
 
 
 async def test_what_cannot_be_merged_is_not_offered(casa, ana):
-    offers = [("offer_merge", {"category": one, "into": other}) for one, other in (("Lanches", "Casa"), ("Casa", "CASA"))]
+    offers = [("offer_removal", {"what": "category", "name": one, "into": other}) for one, other in (("Lanches", "Casa"), ("Casa", "CASA"))]
     await tell(casa, ana, "@nheww junta", "a", use(*offers), say("Não encontrei essas categorias, Ana."))
     assert [result["ok"] for result in casa.llm.tool_results()] == [False, False]
     assert all(one["merge"] is None for one in await items(ana))
 
 
 async def test_a_button_the_model_says_nothing_of_is_explained(casa, ana):
-    await tell(casa, ana, "@nheww junta casa com contas", "a", use(("offer_merge", {"category": "Casa", "into": "Contas"})), say(""))
+    await tell(casa, ana, "@nheww junta casa com contas", "a", use(("offer_removal", {"what": "category", "name": "Casa", "into": "Contas"})), say(""))
     assert [one["text"] for one in await items(ana)][1:] == ["Para juntar, toque em Juntar e confirme.", "Juntar Casa com Contas? Fica tudo em Contas."]

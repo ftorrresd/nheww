@@ -199,8 +199,10 @@ asks, with the closest ones and a new one to tap ("Criar a categoria Animais"). 
 that nobody chose, and puts nothing in Outros by itself. Money that came in or was moved may have no
 category. In the form of an entry or of a fixo you can choose as many as you want: a dinner on a trip is in Restaurantes and in
 Viagem. "Categorias", in the menu, is where either of you adds and renames them, says what
-belongs in each (nheww goes by it), merges two, and removes one; one in use is removed by choosing
-where its entries go. Merging has no undo, and says how many entries move before you confirm.
+belongs in each (nheww goes by it), merges two, and removes one. An entry that has another category only loses the one
+you remove; you choose where the rest go, and only for expenses and refunds that would have none left. An entry that had both of two merged
+categories has the one that stays, once. Neither has an undo, and both say how many entries it is about before you confirm.
+In "Lançamentos", under "Filtros", two chosen categories show what has both.
 
 Nobody sets up what each counterparty is. Before every answer nheww is shown what
 the entries with each counterparty have been so far. If Ronalda was always filed under "Casa"
@@ -816,6 +818,7 @@ src/nheww/
   money.py       every figure, of the Painel and of nheww's answers     parcelas.py  dividing a purchase
   filing.py      the categorias of a lançamento and of a fixo: a list of each (web/filed.py: as a form sends them)
   search.py      the search of the conversa     categories.py  merging and removing categories
+  removing.py    what goes with a category that is removed, and what needs another
   ahead.py       what the coming months have committed and free, and what this one still expects
   fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
   contas.py      the accounts at banks           banks.py  the banks, and their names

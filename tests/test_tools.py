@@ -17,7 +17,7 @@ async def toolbox(store, settings, ana, bruno):
     return Toolbox(store, settings, RunState(thread, ana, sent), [ana, bruno])
 
 
-async def call(toolbox: Toolbox, name: str, **args) -> dict:
+async def call(toolbox: Toolbox, name: str, /, **args) -> dict:
     return json.loads(await toolbox.call(name, json.dumps(args)))
 
 
@@ -26,7 +26,7 @@ BASE = {"kind": "expense", "amount": 100, "date": "2026-12-01", "description": "
 
 def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     tools = {t["function"]["name"]: t["function"] for t in toolbox.schemas}
-    assert len(tools) == 20
+    assert len(tools) == 21
     record = tools["record_transaction"]["parameters"]
     # What an entry cannot exist without, and what it is called. Only an expense needs a category.
     assert record["required"] == ["kind", "amount", "description", "counterparty"]
@@ -359,6 +359,6 @@ async def test_renaming_a_category_and_remembering_are_reported_as_changes(toolb
     assert (await call(toolbox, "save_category", category="saude", name="Saúde e bem-estar"))["name"] == "Saúde e bem-estar"
     assert (await call(toolbox, "remember", text="Farmácia é no débito"))["note_id"] == 1
     assert [(change.line, change.entry) for change in toolbox.run.changes[1:]] == [
-        ("Categoria saude renomeada para Saúde e bem-estar", None),
+        ("Categoria Saúde renomeada para Saúde e bem-estar", None),
         ("Memória registrada: Farmácia é no débito", None),
     ]
