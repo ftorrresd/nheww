@@ -12,7 +12,7 @@ from nheww.conversa import StoredConversa
 from tests.helpers import FakeLLM, excluded
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.phones import PASSWORD, Casa
-from tests.test_adding import added
+from tests.test_adding import added, sent
 from tests.test_fixos import confirm, make
 from tests.test_painel import ask, behind, cents, entry, painel
 
@@ -136,6 +136,56 @@ async def test_what_is_in_no_cota_is_said_and_can_be_seen(casa, ana):
         assert sum(cents(entry["amount"]) for entry in listed["entries"]) == cents(amount)
     for nothing in ("cota:99", "cota:", "cota:x", "cota:-1"):
         assert (await ana.get("/api/painel/entries", params={"period": "2026-12", "of": nothing})).status_code == 404
+
+
+async def with_several(casa, ana) -> None:
+    """December, with a gasto of each sort that two cotas can meet: in both categorias of one, in the two cotas, in one and in
+    no other, in none; an estorno and a parcela that are in the two; and two cotas over them."""
+
+    async def one(amount: str, *names: str, kind: str = "expense") -> None:
+        number = await entry(casa, amount, category=names[0], kind=kind)
+        await file(casa, number, *names)
+
+    await one("100", "Restaurantes", "Delivery")
+    await one("40", "Restaurantes", "Transporte")
+    await one("30", "Mercado", "Restaurantes", "Saúde")
+    await one("5", "Casa", "Transporte")
+    await one("20", "Mercado")
+    await one("7", "Mercado", "Casa")
+    await one("10", "Transporte", "Restaurantes", kind="refund")
+    bought = (await sent(ana, amount="300", category="Delivery", installments=3)).json()["detail"]["entry"]["number"]
+    await file(casa, bought, "Delivery", "Transporte", "Casa")
+    await created(ana, "500", "Restaurantes", "Delivery")
+    await created(ana, "300", "Transporte")
+
+
+async def file(casa, number: int, *names: str) -> None:
+    its = [(await casa.store.resolve_category(name))[0] for name in names]
+    await casa.store.update_transaction(number, {"category_ids": its}, whole=True)
+
+
+async def test_a_gasto_counts_whole_in_each_cota_and_once_in_one_that_has_two_of_its_categorias(casa, ana):
+    await with_several(casa, ana)
+    food, transport = ("Restaurantes e Delivery", "260,00", "500,00", "240,00"), ("Transporte", "135,00", "300,00", "165,00")
+    assert await shown(ana) == [food, transport]
+    seen = await painel(ana)
+    # The line of the month has each once, and so it is less than the two of them.
+    now = seen["cotas_now"]
+    assert (now["spent"], now["limit"], now["left"]) == ("265,00", "800,00", "535,00")
+    outside = seen["cotas"]["outside"]
+    assert (outside["name"], outside["amount"], outside["entries"]) == ("Mercado e Casa", "27,00", 2)
+    assert seen["spending"] == "292,00"  # which is the two together
+    one, other = seen["cotas"]["each"]
+    for of, amount, count in ((one["of"], one["spent"], 5), (other["of"], other["spent"], 4), (outside["of"], outside["amount"], 2)):
+        listed = await behind(ana, "2026-12", of)
+        assert (listed["amount"], listed["count"]) == (amount, count)
+        signs = {"refund": -1}
+        assert sum(signs.get(entry["kind"], 1) * cents(entry["amount"]) for entry in listed["entries"]) == cents(amount)
+    # The parcela of January, once that month begins, and December as it was.
+    casa.pass_time(days=31)
+    assert await shown(ana) == [("Restaurantes e Delivery", "100,00", "500,00", "400,00"), ("Transporte", "100,00", "300,00", "200,00")]
+    assert (await painel(ana, "2026-12"))["cotas_now"]["spent"] == "100,00"
+    assert await shown(ana, "2026-12") == [food, transport]
 
 
 async def test_the_top_of_the_conversa_sums_them_whatever_the_period_that_is_open(casa, ana):
@@ -399,6 +449,31 @@ async def test_one_that_crosses_both_at_once_is_told_once_for_the_higher(casa, p
     assert of_cotas(his) == said
 
 
+def warned(phone) -> list[str]:
+    """The same, without the news of the lançamentos that got another categoria."""
+    return [body for body in of_cotas(phone) if body.startswith("A cota")]
+
+
+async def test_a_gasto_that_crosses_two_cotas_is_told_once_for_each(casa, phones):
+    ana, hers, his = phones
+    await created(ana, "100", "Restaurantes", "Delivery")
+    await created(ana, "45", "Transporte")
+    dinner = await entry(casa, "45", category="Restaurantes")
+    await file(casa, dinner, "Restaurantes", "Delivery")
+    await casa.notify()
+    assert warned(his) == []  # 45 of 100: once, and not 90
+    trip = await entry(casa, "40", category="Restaurantes")
+    await file(casa, trip, "Restaurantes", "Transporte")
+    await casa.notify()
+    await casa.notify()
+    said = [
+        "A cota de Restaurantes e Delivery está perto do limite: restam R$ 15,00 de R$ 100,00.",
+        "A cota de Transporte está perto do limite: restam R$ 5,00 de R$ 45,00.",
+    ]
+    assert sorted(warned(hers)) == sorted(warned(his)) == said
+    assert len({one["tag"] for one in his.got if one["body"] in said}) == 2  # neither takes the place of the other
+
+
 async def test_two_at_the_same_moment_are_told_of_once(casa, phones):
     ana, _, his = phones
     await created(ana, "100", "Restaurantes")
@@ -534,3 +609,13 @@ async def test_nheww_is_told_the_figures_the_painel_shows(casa, ana):
     # Where the Painel shows none, nothing is said of any.
     for period in ("2026", "2027-01", "week:2026-12-18"):
         assert "cotas" not in await told(casa, period)
+
+
+async def test_nheww_is_told_all_the_cotas_together_with_each_gasto_once(casa, ana):
+    await with_several(casa, ana)
+    told_now = await told(casa, "2026-12")
+    assert [one["spent"] for one in told_now["cotas"]] == ["260.00", "135.00"]
+    assert told_now["cotas_together"] == {"limit": "800.00", "spent": "265.00", "left": "535.00"}
+    # Of one categoria there is its cota, and nothing to put together.
+    of_one = await told(casa, "2026-12", category="Transporte")
+    assert [one["spent"] for one in of_one["cotas"]] == ["135.00"] and "cotas_together" not in of_one
