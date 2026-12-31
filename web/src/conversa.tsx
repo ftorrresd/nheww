@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ExtratoRead } from "./api-types";
+import type { ExtratoRead, Opens } from "./api-types";
 import type { Chat } from "./chat";
 import { useGestures } from "./gestures";
 import { Icon } from "./icons";
@@ -24,11 +24,12 @@ interface ConversaProps {
   onEdit: (what: Editable) => void; // of a lançamento
   onSaving: (what: Moving) => void; // of the money of a meta
   onRegister: (what: ExtratoRead) => void; // the conta or the cartão of an extrato
+  onOpen: (what: Opens) => void; // the form of what a line is about
 }
 
 /** The conversa: the month, the messages, the text field. While it is under another place (`covered`)
  * it stays as it is, with its place and what is being written. */
-export function Conversa({ chat, panel, covered, instead, onEdit, onSaving, onRegister }: ConversaProps) {
+export function Conversa({ chat, panel, covered, instead, onEdit, onSaving, onRegister, onOpen }: ConversaProps) {
   useState(() => chat.resume()); // before the first render: what was read is known
   const [, render] = useState(0);
   const { list, away, look, toEnd } = useScroll(chat);
@@ -81,7 +82,7 @@ export function Conversa({ chat, panel, covered, instead, onEdit, onSaving, onRe
           aria-label="Conversa"
           onScroll={look}
         >
-          <Messages chat={chat} onReply={reply} onOptions={options} {...{ onEdit, onSaving, onRegister }} />
+          <Messages chat={chat} onReply={reply} onOptions={options} {...{ onEdit, onSaving, onRegister, onOpen }} />
           {empty && (
             <Empty
               onTry={(idea) => {

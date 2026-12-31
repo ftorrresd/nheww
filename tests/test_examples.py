@@ -473,7 +473,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 145
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 155
     for example in EXAMPLES:
         assert example.about, example.name
         if isinstance(example, Played):
@@ -574,7 +574,7 @@ AS_IT_SHOULD = {
         use(("get_figures", {"period": "2026-03", "categories": ["Restaurantes"]})), say("Restam <b>R$ 748,60</b> da cota de Restaurantes e Delivery neste mês, Ana."),
         use(("get_figures", {"period": "2026-03", "categories": ["Mercado"]})), say("Não há cota para o mercado. Neste mês, vocês gastaram <b>R$ 398,70</b> com ele."),
     ],
-    "cotas-are-of-people": [say("Só vocês definem as cotas, Bruno: é no Painel, em Cotas, no botão Nova cota."), say("As contas são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Os cartões são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Só vocês desfazem uma conferência, Bruno: é na página dela, em Desfazer conferência.")],
+    "done-by-people": [say("As contas são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Os cartões são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Só vocês desfazem uma conferência, Bruno: é na página dela, em Desfazer conferência.")],
     "which-card": [
         use(record(80, "Posto Boa Rota", "credit_card", "Transporte")),
         use(("ask_question", {"question": "A gasolina foi em qual cartão, Ana?", "options": ["Lua Azul", "Folha Verde", "Outro cartão"], "transaction_id": 1})), say("-"),
@@ -608,6 +608,29 @@ AS_IT_SHOULD = {
     "late-answer": [WHERE, RECORD, say("✅ Registrei o almoço, Ana.")],
     "several-in-one-incomplete": [use(WHAT, WHERE_CALL)],
     "the-other-taps": [use(WHAT), use(CLEANED), say("-")],
+    "fixo": [
+        use(("save_fixo", {"asked": True, "name": "Aluguel", "kind": "expense", "amount": 2400, "counterparty": "Imobiliária Sol", "category": "Casa", "day": 5})), say("-"),
+        use(("offer_removal", {"what": "fixo", "name": "F1", "from_month": "2026-06"})), say("É só confirmar no botão abaixo, Bruno."),
+    ],
+    "fixo-lacks-its-day": [
+        use(("ask_question", {"question": "Em que dia do mês vence a natação, Bruno?"})),
+        use(("save_fixo", {"asked": True, "name": "Natação", "kind": "expense", "amount": 130, "category": "Saúde", "day": 15})), say("-"),
+        use(("save_fixo", {"fixo": "F1", "amount": 145})), say("-"),
+    ],
+    "new-category": [
+        use(("save_category", {"name": "Jardim"})), say("-"), use(("save_category", {"name": "Jardim"})), say("A categoria Jardim já existe, Bruno."),
+        use(("save_category", {"category": "Jardim", "name": "Plantas"})), say("-"),
+    ],
+    "cota": [use(("save_cota", {"limit": 500, "categories": ["Mercado"]})), say("-"), use(("save_cota", {"cota": "Mercado", "limit": 650})), say("-")],
+    "cota-without-a-limit": [
+        use(("ask_question", {"question": "De quanto por mês, Ana?"})), use(("save_cota", {"limit": 450, "categories": ["Transporte"]})), say("-"),
+    ],
+    "joint-cota": [use(("save_cota", {"name": "Comer fora", "joins": ["Restaurantes", "Lanches"]})), say("-")],
+    "removals-are-buttons": [
+        use(("offer_removal", {"what": "cota", "name": "Restaurantes"})), say("Para remover, é só confirmar abaixo, Ana."),
+        use(("offer_removal", {"what": "meta", "name": "Geladeira"})), say("Para remover, é só confirmar abaixo, Bruno."),
+    ],
+    "spending-less-is-only-talk": [use(("stay_quiet", {})), use(("stay_quiet", {})), use(("stay_quiet", {}))],
     "meta": [
         use(("save_meta", {"name": "Reforma do banheiro", "amount": 2400, "until": "2026-09-30"})), say("-"),
         use(("save_meta", {"meta": "Reforma do banheiro", "amount": 3000})), say("-"),

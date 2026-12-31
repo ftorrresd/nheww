@@ -199,11 +199,12 @@ const same = {
 interface DialogProps {
   panel: Panel;
   which: WhichCota;
+  remove?: boolean; // it opens at the question whether to remove it
   onClose: (gone: boolean) => void; // `gone`: with its cota, what it was opened from goes too
 }
 
-export function CotaDialog({ panel, which, onClose }: DialogProps) {
-  const [removing, setRemoving] = useState(false);
+export function CotaDialog({ panel, which, remove = false, onClose }: DialogProps) {
+  const [removing, setRemoving] = useState(remove);
   const dialog = useRef<HTMLDialogElement>(null);
   const removed = useRef(false);
   const { begun, seen } = useAsBegun(panel.cotas);

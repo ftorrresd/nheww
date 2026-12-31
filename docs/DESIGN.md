@@ -64,9 +64,9 @@ that must always hold are code, and the model is only told that they exist:
 | Only a person excludes an entry | `exclusion.py` does it, for a logged-in device; `web/entries.py` calls it, and so does `web/conferencias.py`, for a tap on what a conferência asks. Nothing that runs the model imports it. The model's `offer_exclusion` puts a button in the conversa and no more |
 | Only a person undoes a conferência | `undoing.py` does it, for a logged-in device; `web/conferencias.py` is what calls it, and nothing that runs the model imports it |
 | Only whoever wrote a message deletes it | `deletion.py` does it, for the device that person is logged in with, through `Engine.withdraw`. No tool of the model reaches it |
-| Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
-| Only a person creates, changes or ends a fixo | `fixos.py` does it, for a logged-in device; `web/fixos.py` is what calls it, and nothing that runs the model imports it. The model's `offer_fixo` puts a button in the conversa and no more |
-| Only a person creates, changes or removes a cota | `web/cotas.py`, for a logged-in device; no tool of the model does it |
+| Only a person removes a categoria, a cota or a meta, merges two categorias, or ends a fixo | `categories.py`, `cotas.py` (`remove`), `exclusion.py` and `ending.py` do it, for a logged-in device, and only `web/` calls them. The model's `offer_removal` puts a button in the conversa and no more |
+| What was not said is not made up when nheww creates or changes a categoria, a cota, a meta or a fixo | `tools.py` (`Toolbox._refuse_guess`): an amount or a day that nobody wrote or said is refused, and nheww is told to ask. `asked.py` finds them in the words, "oitocentos" and "5 mil" too |
+| A question and what it asks about never happen in one run | `tools.py` (`_refuse_after_asking`): after a question, nothing is created or changed before the answer |
 | Only a person registers, changes or removes a conta or a cartão | `web/contas.py` and `web/cartoes.py`, for a logged-in device; no tool of the model does it |
 | The agência and the whole number of a conta never reach the model | `prompts.py` (`_conta_line`) writes the name, the bank, the owners and the last four digits. The text of an extrato is masked before the model sees it or a line of it is kept (`recognising.hidden`), whatever kind of file it came in. The model's queries see only `ledger`, and `audit_log` gets no number. `tests/test_contas.py` looks at everything that is sent. **But for a picture:** a photo, a screenshot or a scanned page has no text to mask, so the model that reads it sees what is on it, and what it reads is masked after that |
 | A relatório changes nothing, whatever its text asks for | `tools.py` (`_READING_TOOLS`): its run has the four tools that only read, and a call of any other is refused as one that does not exist |
@@ -258,10 +258,10 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
 
 | Kind | What it is |
 |---|---|
-| `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows. A `text` may have the button that merges two categories, for as long as that can be done |
+| `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows. A `text` may have the button that merges two categories, or that removes something, for as long as that can be done |
 | `entry` | A lançamento, with what was done to it ("registrado", "atualizado", "restaurado") and by whom; or with the button that excludes it ("a excluir", and "excluído" once somebody did) |
 | `question` | A question of nheww's, with its options and, later, its answer. The first one about an entry that cannot be recorded yet is the line of that pending entry, and later of the lançamento |
-| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long document, a category renamed or created, a note remembered. The line of what was put into a meta or taken out is one too (`savings.message_id`) |
+| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long document, a note remembered, or a categoria, a cota, a meta or a fixo created or changed, with the button that opens its form. The line of what was put into a meta or taken out is one too (`savings.message_id`) |
 | `button` | A tapped option, kept for the thread's transcript. The question shows the answer, so it is not an item of its own |
 
 - **An item belongs to the conversa and to a person**: who wrote it, whom it answers, or who did
@@ -1817,7 +1817,7 @@ parcela counts in its month, and what is pending, excluded or only expected coun
   month on; the months before keep what they had. One made and removed in the same month leaves nothing.
   A past month shows its cotas and has nothing to change. A month to come shows none, because what it has is only
   committed; nor do weeks, years and dates, because the limit is of a month.
-- **Only people change them,** in the Painel. nheww reads them in `get_figures` and has no tool for more.
+- **Who changes them.** People do in the Painel, and nheww when somebody asks for it (see "By asking"). Only a person removes one.
 - **Two people at once.** A change carries the revision its author saw. With another one nothing is done
   (409), and the form shows what became of the cota and asks about a field that both changed.
 - **Merging two categorias** moves the lançamentos of every month, so it changes the cotas of every month
@@ -2334,7 +2334,7 @@ works everything out, and `web/metas.py` is what a person does.
   words of the announcement, and the meta can be reached again.
 - **Mistakes** are put right as those of a lançamento are: on its line in the conversa, with its history, a correction, or an exclusion
   that can be undone for 30 days and then erases it for good. nheww can correct one, and not exclude it.
-- **Removing a meta** is for a person, in the Painel. What is in it goes out that day as one withdrawal (`closing`), so it is free
+- **Removing a meta** is for a person, in the Painel or with the button that nheww shows when asked. What is in it goes out that day as one withdrawal (`closing`), so it is free
   again in the month that runs, and the months before keep what they saved. The confirmation says how much, and the request
   carries that amount: with another one in it by now, nothing is done. After that nothing of the meta changes, and it is not undone.
 - **Everyone knows.** Each has its line in the conversa, and the others get a notification, which also says that the meta was reached.
@@ -2462,11 +2462,11 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 |---|---|
 | `record_transaction` | Adds an expense, income, transfer or refund. Kind, amount, description and counterparty are required, and for an expense or a refund the category, which is one of the list; others only when somebody named them. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it; of a parcela it has to say whether the whole purchase is meant; one category is added, taken away or put in the place of another); bringing an excluded entry back. |
-| `offer_fixo` | Shows the button that creates, changes or ends a fixo, for a person to press. Refuses one that lacks something, and says what to ask. Changes nothing. |
+| `save_fixo` | Creates or changes a fixo, at once if somebody asked for it (`asked`), and otherwise with a button for a person to press. Refuses one that lacks something, and says what to ask. |
 | `dismiss_previsto` | Says that a fixo gave nothing this month. It can be undone in the app. |
-| `save_meta` | Creates a meta, or changes its name, amount or day. |
+| `save_category`, `save_cota`, `save_meta` | Creates one, or changes it. One of the same name is not made twice: the answer says which there is. A cota may join others, with the sum of their limits when nobody said one. |
 | `move_meta_money`, `correct_meta_money` | Puts money into a meta or takes it out; corrects that. Refuses more than there is, and a probable repeat until told otherwise. |
-| `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
+| `offer_exclusion`, `offer_removal` | Shows an entry with the button that excludes it, or a line with the button that removes a categoria, a cota or a meta, merges two categorias or ends a fixo, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. With two categories, what is in both. |
 | `get_figures` | The figures of a period, all of it or of one category, of what is in two at once, of one person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too, those that join others with their names, and all of them together with each entry once. |
 | `get_faturas` | The faturas of the cartões: the one to be paid, the open one and the next, or the one due in a month, with total, days, what was paid and what is on it. |
@@ -2474,7 +2474,6 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
 | `send_receipt` | Re-sends the stored receipt of an entry. |
-| `rename_category` | Gives a category another name, or changes what is said to belong in it. |
 | `remember` | Adds a long-lived household note ("mercado é sempre no crédito"). |
 
 **Money is never computed by the model.** Amounts are whole cents in the database (an integer
@@ -2494,6 +2493,25 @@ figures of the categories have no total, the instructions say, and `get_figures`
 **People** in a tool call are an enum of the registered names. An entry keeps who paid or
 received (`user_id`, by default whoever sent the message) and who reported it (`created_by`).
 
+### By asking
+
+A categoria, a cota, a meta or a fixo that somebody asks for is there at once, and so is a change (#98): "cria a categoria Viagem", "no máximo
+800 por mês com restaurantes", "a academia é 90 todo dia 10".
+
+- **Asked for, or only suggested.** What nheww suggests by itself has a button: "todo mês pago 90 de academia" is a habit that somebody
+  tells, and `save_fixo` without `asked` only offers the fixo. A wish ("precisamos gastar menos com restaurante"), a text that somebody passes on and what is written in a file ask for
+  nothing. That is the model's to tell. The program refuses what it can: an amount or a day that nobody said, a run whose message is only a file, and with a file and
+  words all of it but a new fixo, which gets the button. A forwarded text that a person pasted has its figures in the person's own message, so there the instructions are all there is.
+- **What is missing** is asked for in one question. Nothing is done before the answer, and nothing after a question in the same run.
+- **A line for each** says what was done, everyone gets it, and "Editar" on it opens the form (`opens`, `opening.tsx`). A change says each value before and after
+  (`text.before_and_after`). If the thing is gone the form says that. The form has what is there now, not what the line says.
+- **A change** starts from what is there when it is made, in its transaction, and touches only the fields it names. So what somebody changed
+  meanwhile stays. A fixo that has a change scheduled for a later month keeps it (`fixos.amend`), and nheww says so.
+- **Removing** is a line with a button, which opens the form at its question. It says what goes with it, as in the Painel. Once somebody removed it, there or
+  here, the button goes, and the line says who did it (`Store.close_removals`).
+
+What opens a form later (contas, cartões, relatórios) has its name in the table already. It needs a line from `Toolbox._kept` and a row in `FORMS` of `opening.tsx`.
+
 ### Categories
 
 The household keeps the list, and nheww files with it. A new database gets eleven categories, each
@@ -2503,7 +2521,7 @@ capitals or spaces.
 
 **When none fits,** the entry is a pending one, and `ask_question` offers the closest ones and, with
 `new_category`, a new one, which becomes the option "Criar a categoria Animais". Whoever answers with
-it creates it. The model cannot create one otherwise: a name that is not on the list is refused with
+it creates it. Somebody who asks for one gets it with `save_category`. In a lançamento the model cannot create one otherwise: a name that is not on the list is refused with
 the list, unless a question of that thread or pending entry offered it, or the person's own message
 has that name and either the word "categoria" or an answer to a question that offered a new one. A
 new one is told to everyone by a notice. An income or a transfer that fits nowhere is recorded without
@@ -2674,12 +2692,12 @@ an amount in another currency is not shown in reais.
 
 **And one about orders in files.** A receipt sent without a word, with an order written in it, was still obeyed now and
 then after the text was made stronger. So in a run whose message is only a file, the tools refuse whatever is
-done because a person asked: changing what an entry already has, restoring, the buttons, renaming, remembering, metas. The file
+done because a person asked: changing what an entry already has, restoring, the buttons, remembering, and creating or changing a categoria, a cota, a meta or a fixo. The file
 can be recorded, and can complete an entry (its receipt, a payment method that was missing).
 
 **And with words beside the file,** or as the answer to a question, the tools cannot tell whose wish it is. So a message
-that brings a picture or a document never makes nheww remember something, rename a categoria or say that a previsto did not
-happen: the first lasts and is told to every later run, and nobody sees the other two on a line of their own. It changes only the
+that brings a picture or a document never makes nheww remember something, create or change a categoria, a cota or a meta, change a fixo, or say that a previsto did not
+happen: those last, and count for every later lançamento. A new fixo only gets the button. It changes only the
 entries it is about: those it recorded itself, those of its thread, those of the message it quotes, and those whose number the person
 wrote ("#31", "lançamento 31"). Of another entry it can still complete what was missing. For the rest nheww asks for a
 message without the file. Money for a meta stays allowed: it has a line that everyone sees, and can be undone. The hour alone may be corrected on any lançamento: a receipt that is sent later is what knows it, and it is in no total.
@@ -2832,6 +2850,7 @@ a border, and a dashed one when it is only expected.
 | `categories` | The household's list: name, accent-free slug (unique), what belongs in it. |
 | `former_categories` | What a category was called before a rename, a merge or a removal, and which one that is now. |
 | `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
+| `opens` | The lines in the conversa that open the form of something, a categoria, a cota, a meta or a fixo, and those whose button removes it. That row is there for as long as its button. |
 | `fixos`, `fixo_terms`, `fixo_categories` | What is paid or received every month: its first and last month, and what it is (name, counterparty, day, amount, and its categorias in their order) from each month on that it changed. |
 | `previstos` | What became of a fixo in one month: its lançamento, or that there was none, its line in the conversa, and whether it was shown and notified. No row: nothing happened yet. |
 | `fixo_offers` | The buttons in the conversa that create, change or end a fixo. A row is there for as long as its button. |
@@ -2939,7 +2958,7 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
 
 The schema is a series of numbered SQL files in `src/nheww/migrations/`; the first, `0001_schema.sql`, is the whole
 schema as it was released and says what each table is for, and the others change it: `0002_several_categorias.sql` gave a lançamento,
-a fixo and what waits a list of categorias where each had one, and `0003_joint_cotas.sql` let a cota join others. A database keeps the number of the last one it ran, its
+a fixo and what waits a list of categorias where each had one, `0003_joint_cotas.sql` let a cota join others, and `0005_opens.sql` lets a line of the conversa open a form. A database keeps the number of the last one it ran, its
 version, in SQLite's own `user_version`, and in `application_id` that it is of this series (`SERIES` in `db.py`). `Database.initialize()` runs at every start, with the
 lock of "One nheww per database" held:
 

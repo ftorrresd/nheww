@@ -14,11 +14,13 @@ from tests.examples.casa import Seen
 from tests.examples.example import (
     Asked,
     Changed,
+    CotaIs,
     Created,
     Discarded,
     Either,
     Entry,
     Expected,
+    FixoIs,
     FixoOffered,
     MergeOffered,
     MetaIs,
@@ -26,6 +28,7 @@ from tests.examples.example import (
     Offered,
     Recorded,
     Remembered,
+    RemovalOffered,
     Renamed,
     Replied,
     SentReceipt,
@@ -111,6 +114,10 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
         found.append(f"merges offered: {', '.join(seen.merges) or 'none'}, not {', '.join(merges) or 'none'}")
     found += _fixos(of(FixoOffered), seen)
     found += _metas(of(MetaIs), seen)
+    found += _kept("cota", [(one.name, {"limit": one.limit}) for one in of(CotaIs)], seen.cotas)
+    found += _kept("fixo", [(one.name, one.fields) for one in of(FixoIs)], seen.kept_fixos)
+    if (wanted := sorted(one.said for one in of(RemovalOffered))) != sorted(seen.removals):
+        found.append(f"buttons that remove: {', '.join(seen.removals) or 'none'}, not {', '.join(wanted) or 'none'}")
     settled = {one.name: one.status for one in of(Settled)}
     if settled != seen.settled:
         found.append(f"previstos settled: {seen.settled or 'none'}, not {settled or 'none'}")
@@ -123,7 +130,8 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     # The line of a new entry is its confirmation, and of a previsto that was settled the program says
     # so. `replied(without=...)` by itself only says what a reply, if there is one, must not have in it.
     awaited = [one for one in of(Replied) if one.figures or one.mentions or not one.without]
-    if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.new or seen.settled or seen.metas[0] != seen.metas[1])):
+    told = any(before != after for before, after in (seen.metas, seen.cotas, seen.kept_fixos, seen.categories))
+    if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.new or seen.settled or told)):
         found.append("there was no reply")
     for one in of(Replied):
         found += _replied(one, "\n".join(seen.replies))
@@ -155,6 +163,22 @@ def _metas(wanted: list[MetaIs], seen: Seen) -> list[str]:
         }
         found += [f"meta {now['name']}, {line}" for line in _differences(fields, now)]
     return found + [f"meta created or changed without being expected: {one}" for one in changed.values()]
+
+
+def _kept(what: str, wanted: list[tuple[Any, dict[str, Any]]], seen: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]]) -> list[str]:
+    """The cotas or the fixos that were created or changed."""
+    before, after = seen
+    changed = {number: one for number, one in after.items() if before.get(number) != one}
+    found = [f"{what} removed: {one['name']}" for number, one in before.items() if number not in after]
+    for name, fields in wanted:
+        number = next((key for key, now in changed.items() if matches(name, now["name"])), None)
+        if number is None:
+            found.append(f"{what} not created or changed: {_say(name)}")
+            continue
+        now = changed.pop(number)
+        money = {field: _money(value) if field in ("amount", "limit") else value for field, value in fields.items()}
+        found += [f"{what} {now['name']}, {line}" for line in _differences(money, now)]
+    return found + [f"{what} created or changed without being expected: {one}" for one in changed.values()]
 
 
 def _recorded(wanted: list[Entry], seen: Seen) -> list[str]:

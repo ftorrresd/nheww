@@ -6,10 +6,10 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { proposedOf, why } from "./api";
-import type { Proposed } from "./api-types";
+import type { Fresh, Proposed } from "./api-types";
 import { CHOOSE_FIRST } from "./field";
 import { Icon } from "./icons";
-import type { Current } from "./painel";
+import type { Current, Panel } from "./painel";
 import { useAboveKeyboard } from "./screen";
 import { inTheMiddle } from "./update";
 
@@ -85,7 +85,7 @@ export const Gone = ({ said, onClose }: { said: string; onClose: () => void }) =
 );
 
 /** All there are, for as long as a form about them is open. -> as they are, and as they were when it opened. */
-export function useAsBegun<T extends { ledger: number; today: string }>(all: Current<T>) {
+export function useAsBegun<T extends Fresh>(all: Current<T>) {
   const [begun, setBegun] = useState<T>();
   const { seen, behind } = all;
   useLayoutEffect(() => {
@@ -96,6 +96,38 @@ export function useAsBegun<T extends { ledger: number; today: string }>(all: Cur
     if (!begun && seen && !behind) setBegun(seen);
   });
   return { begun, seen };
+}
+
+/** What opens the form of something that a line of the conversa is about. */
+export interface OpenedProps {
+  panel: Panel;
+  id: number;
+  remove: boolean; // at the step that removes it
+  onClose: () => void;
+}
+
+interface ListedProps<T extends Fresh> {
+  all: Current<T>;
+  onClose: () => void;
+  children: (list: { seen: T; close: () => void }) => ComponentChildren;
+}
+
+/** A form that is most often opened from the list it is on, and here from elsewhere: it waits for that list. */
+export function Listed<T extends Fresh>({ all, onClose, children }: ListedProps<T>) {
+  const from = useRef(document.activeElement);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const { begun, seen } = useAsBegun(all);
+  const close = () => {
+    // The dialog that waited is gone, and with it where the focus was.
+    if (from.current?.isConnected) (from.current as HTMLElement).focus({ preventScroll: true });
+    onClose();
+  };
+  if (begun && seen) return <>{children({ seen, close })}</>;
+  return (
+    <Frame dialog={dialog} title="Editar" onClose={close}>
+      <Loading error={whyOf(all.problem)} onRetry={all.retry} onClose={() => dialog.current!.close()} />
+    </Frame>
+  );
 }
 
 /** What an extrato says of the conta or the cartão that a new form is for. Nothing keeps it. `file`: undefined, and there is nothing to wait for. */

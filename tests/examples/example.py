@@ -182,6 +182,23 @@ class MetaIs:
 
 
 @dataclass(frozen=True)
+class CotaIs:
+    name: Any
+    limit: Any
+
+
+@dataclass(frozen=True)
+class FixoIs:
+    name: Any
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class RemovalOffered:
+    said: str
+
+
+@dataclass(frozen=True)
 class Nothing:
     pass
 
@@ -192,7 +209,7 @@ class Either:
 
 
 Expected = (
-    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Settled | MetaIs | Nothing | Either
+    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Settled | MetaIs | CotaIs | FixoIs | RemovalOffered | Nothing | Either
 )
 
 
@@ -294,6 +311,22 @@ def meta(name: Any, **fields: Any) -> MetaIs:
     """This meta was created, or it or what is in it changed: it has this `amount`, `until` and `saved` now, in
     reais. What is left out is as it was, or in a new one not checked."""
     return MetaIs(name, fields)
+
+
+def cota_is(name: Any, limit: Any) -> CotaIs:
+    """This cota was created or changed, at once: how it is called now, and its limit in reais."""
+    return CotaIs(name, limit)
+
+
+def fixo_is(name: Any, **fields: Any) -> FixoIs:
+    """This fixo was created or changed, at once: its `amount`, `day`, `kind`, `counterparty` and `category` from the last
+    of its changes on. What is left out is not checked."""
+    return FixoIs(name, fields)
+
+
+def removal_offered(said: str) -> RemovalOffered:
+    """The button that removes something was shown, with these words: "Remover a meta Geladeira?"."""
+    return RemovalOffered(said)
 
 
 def nothing() -> Nothing:

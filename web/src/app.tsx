@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Account } from "./account";
 import { LOGGED_OUT, me, Refused, words } from "./api";
-import type { ExtratoRead, LoggedIn, Person } from "./api-types";
+import type { ExtratoRead, LoggedIn, Opens, Person } from "./api-types";
 import { CartaoDialog, type WhichCartao } from "./cartoes";
 import { Chat } from "./chat";
 import { setAhead, setClock, useClock } from "./clock";
@@ -18,6 +18,7 @@ import { forget, Kept, whenForgotten } from "./kept";
 import { Login } from "./login";
 import { MetaDialog, type Moving, SavingDialog } from "./metas";
 import { followNotifications, forgetNotifications } from "./notifications";
+import { Opened } from "./opening";
 import { Panel } from "./painel";
 import { useFigures } from "./painel-line";
 import { PainelPage } from "./painel-page";
@@ -111,6 +112,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const [cartao, setCartao] = useState<WhichCartao>();
   const [meta, setMeta] = useState<number | "new">();
   const [saving, setSaving] = useState<Moving>(); // money of a meta
+  const [opened, setOpened] = useState<Opens>(); // the form of what a line of the conversa is about
   const [adding, setAdding] = useState<"new" | Completing>();
   const open = parts(place).painel;
   if (open) panel.go(place);
@@ -198,6 +200,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
           onEdit={setEditing}
           onSaving={setSaving}
           onRegister={register}
+          onOpen={setOpened}
         />
         {searching && found === null && <Finding {...{ chat, finder }} onOpen={visit} />}
         {found !== null && <MarkFound key={visits} finder={finder} place={found} />}
@@ -249,6 +252,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
         <EditingCartao panel={panel} which={cartao} onClose={() => setCartao(undefined)} />
       )}
       {meta !== undefined && <EditingMeta panel={panel} which={meta} onClose={() => setMeta(undefined)} />}
+      {opened && <Opened panel={panel} what={opened} onClose={() => closed(() => setOpened(undefined))} />}
       {saving && (
         <EditingSaving
           key={"number" in saving ? saving.number : "new"}

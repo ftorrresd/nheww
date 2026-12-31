@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Amount, wayOf } from "./amount";
-import type { Entry, ExtratoRead, Item } from "./api-types";
+import type { Entry, ExtratoRead, Item, Opens } from "./api-types";
 import { saysAudio, type Spoken, SpokenMark } from "./audio";
 import { Merge } from "./categories";
 import type { Chat } from "./chat";
@@ -18,6 +18,7 @@ import { FixoOffer, PrevistoLine } from "./fixos";
 import { openFaces, Reactions } from "./menu";
 import { type Moving, movementOf, SavingLine } from "./metas";
 import { What } from "./meta";
+import { Opener } from "./opening";
 import { dayName, daySaid } from "./periods";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
 import { amountOf, type Brief, brief, DELETED, lookOf, otherDay, shorten, titleOf, withFiles } from "./quote";
@@ -54,11 +55,12 @@ interface MessagesProps {
   onSaving: (what: Moving) => void; // of the money of a meta
   onOptions: (row: HTMLElement) => void; // of the item in this <li>
   onRegister: (what: ExtratoRead) => void; // the conta or the cartão of an extrato
+  onOpen: (what: Opens) => void; // the form of what a line is about
 }
 
 /** Everything in the conversa, one <li> each: the days, the mark of what is unread, and the items.
  * Another kind of item gets a component of its own next to Bubble and Line. */
-export function Messages({ chat, onReply, onEdit, onSaving, onOptions, onRegister }: MessagesProps) {
+export function Messages({ chat, onReply, onEdit, onSaving, onOptions, onRegister, onOpen }: MessagesProps) {
   useMidnight();
   useFocusOnItem();
   const me = chat.person;
@@ -164,6 +166,7 @@ export function Messages({ chat, onReply, onEdit, onSaving, onOptions, onRegiste
         onReply={onReply}
         onOptions={onOptions}
         onRegister={onRegister}
+        onOpen={onOpen}
       />,
     );
     before = message;
@@ -320,6 +323,7 @@ interface BubbleProps {
   onReply: (place: number) => void;
   onOptions: (row: HTMLElement) => void;
   onRegister: MessagesProps["onRegister"];
+  onOpen: MessagesProps["onOpen"];
 }
 
 /** What the room around an item depends on: the pill of its reactions, and whether it belongs with
@@ -327,7 +331,7 @@ interface BubbleProps {
 const room = (item: Item | undefined, near: boolean) =>
   `${item?.reactions.length ? " reacted" : ""}${near ? " near" : ""}`;
 
-function Bubble({ chat, message, first, ends, near, last, onQuote, onReply, onOptions, onRegister }: BubbleProps) {
+function Bubble({ chat, message, first, ends, near, last, onQuote, onReply, onOptions, onRegister, onOpen }: BubbleProps) {
   const { place, item, mine, name: who, text, at, quote, found, files, audio, progress } = message;
   const isNheww = who === "nheww";
   const kind = `message ${mine ? "mine" : isNheww ? "nheww" : "others"}${room(item, near)}${found ? " found" : ""}`;
@@ -384,6 +388,7 @@ function Bubble({ chat, message, first, ends, near, last, onQuote, onReply, onOp
         {item?.question && <Answers {...{ chat, item }} question={item.question} />}
         {item?.merge && <Merge offer={item.merge} />}
         {item?.fixo && <FixoOffer item={item} what={item.fixo} />}
+        {item?.opens && <Opener what={item.opens} onOpen={onOpen} />}
         {item && <Reactions chat={chat} item={item} />}
         <Options
           of={`${mine ? "da sua mensagem" : `da mensagem de ${who}`}: ${said}`}

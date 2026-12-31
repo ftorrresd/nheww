@@ -5,7 +5,7 @@
 // The forms are as the one of a cota (cotas.tsx): they hold what they are about as it is now and, apart from
 // it, only what the person typed.
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   addMeta,
   addSaving,
@@ -549,11 +549,13 @@ const NO_AMOUNT = "Escreva o valor assim: 1.234,56.";
 interface DialogProps {
   panel: Panel;
   which: number | "new";
+  remove?: boolean; // it opens at the question whether to remove it
   onClose: (gone: boolean) => void; // `gone`: with its meta, what it was opened from goes too
 }
 
-export function MetaDialog({ panel, which, onClose }: DialogProps) {
+export function MetaDialog({ panel, which, remove = false, onClose }: DialogProps) {
   const [removing, setRemoving] = useState<MetaShown>(); // as it was when the person was asked
+  const begins = useRef(remove);
   const dialog = useRef<HTMLDialogElement>(null);
   const removed = useRef(false);
   const { begun, seen } = useAsBegun(panel.metas);
@@ -571,6 +573,11 @@ export function MetaDialog({ panel, which, onClose }: DialogProps) {
     panel.metas.take({ ...seen!, metas: seen!.metas.map((one) => (one.id === latest.id ? latest : one)) });
   const now = seen ? find(seen) : undefined;
   const gone = !!begun && which !== "new" && !now;
+  useLayoutEffect(() => {
+    if (!begun || !now || !begins.current) return;
+    begins.current = false;
+    setRemoving(now);
+  });
   if (gone) removed.current = true;
   let title = which === "new" ? "Nova meta" : "Editar meta";
   if (removing && now) title = `Remover a meta ${now.name}?`;

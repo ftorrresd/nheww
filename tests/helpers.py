@@ -449,6 +449,14 @@ class RecordingConversa(StoredConversa):
         item_id = await super().offer_fixo(offer, **where)
         return await self._record(item_id, kind="fixo", text=offer.said, **where)
 
+    async def show_change(self, line, opens, **where) -> int:
+        item_id = await super().show_change(line, opens, **where)
+        return await self._record(item_id, kind="notice", text=line, opens=opens, **where)
+
+    async def offer_removal(self, offer, **where) -> int:
+        item_id = await super().offer_removal(offer, **where)
+        return await self._record(item_id, kind="removal", text=offer.said, **where)
+
     async def working(self, person, on) -> None:
         await super().working(person, on)
         self.worked.append((person, on, len(self.items)))

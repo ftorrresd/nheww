@@ -11,7 +11,6 @@ from playwright.async_api import Locator, Page, expect
 
 from nheww.conversa import StoredConversa
 from nheww.fixos import Given, create
-from nheww.models import Device
 from nheww.previstos import Terms, offer_said
 from tests.helpers import ANA
 from tests.test_browser import (  # noqa: F401
@@ -40,7 +39,7 @@ SALARY = Given("Salário", "Horizonte Azul", (), 5, 520000, False)
 
 
 def fixo(casa, given: Given, kind: str = "expense", month: str = "2026-12") -> int:
-    return create(casa.store, Device(1, ANA, "Celular", casa.now, casa.now), kind, month, given)
+    return create(casa.store, ANA, kind, month, given)
 
 
 @pytest.fixture

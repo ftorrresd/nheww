@@ -25,7 +25,7 @@ from nheww.engine import Engine
 from nheww.fixos import Given, create
 from nheww.llm import LLM
 from nheww.metas import Metas
-from nheww.models import Attachment, Device, Inbound
+from nheww.models import Attachment, Inbound
 from nheww.parcelas import plan
 from nheww.router import names_nheww
 from nheww.store import _FIRST, Store
@@ -60,6 +60,10 @@ class Seen:
     settled: dict[str, str] = field(default_factory=dict)
     # The metas by id: name, amount, until, saved; before and after.
     metas: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
+    # Likewise the cotas (name, limit) and the fixos (name, amount, day, kind, counterparty, category), those that go on.
+    cotas: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
+    kept_fixos: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
+    removals: list[str] = field(default_factory=list)  # the buttons that remove something, as they read
     receipts: list[str] = field(default_factory=list)  # files shown again, by name
     # text, options, about (an entry's number), draft (of the pending entry it is about)
     questions: list[dict[str, Any]] = field(default_factory=list)
@@ -131,7 +135,7 @@ class Casa:
         now = self._clock[0]
         for one in example.fixos:
             given = Given(one.name, one.counterparty, (one.category,) if one.category else (), one.day, int(Decimal(str(one.amount)) * 100), one.varies)
-            create(self.store, Device(1, ANA, "Celular", now, now), one.kind, f"{now:%Y-%m}", given)
+            create(self.store, ANA, one.kind, f"{now:%Y-%m}", given)
         if example.before is not None:
             self._places["before"] = await self.store.add_message(
                 kind="text", direction="in", user_id=ANA.id, text=example.before
@@ -182,6 +186,7 @@ class Casa:
         await self.engine.sweep()
         before, notes, categories, last = await self._state()
         waited, metas = self._waiting(written), self._metas()
+        cotas, fixos = self._cotas(), self._fixos()
         awaited = bool(await self.store.open_questions())
         await self.engine.handle(await self._inbound(message, written))
         after, all_notes, all_categories, _ = await self._state()
@@ -197,6 +202,8 @@ class Casa:
             notes=all_notes[len(notes) :],
             categories=(categories, all_categories),
             metas=(metas, self._metas()),
+            cotas=(cotas, self._cotas()),
+            kept_fixos=(fixos, self._fixos()),
         )
         for one in previstos.of_month(self.store.db, seen.day[:7]):
             if one.name in waited and one.status != "waiting":
@@ -217,6 +224,9 @@ class Casa:
     async def _look(self, item: dict[str, Any], seen: Seen) -> None:
         if item["merge"]:
             seen.merges.append(to_plain(item["text"]))
+        elif item["opens"]:
+            if item["opens"][2]:
+                seen.removals.append(to_plain(item["text"]))
         elif item["fixo"]:
             offer = self.store.db.row("SELECT * FROM fixo_offers WHERE message_id = ?1", item["id"])
             terms = offer["terms"] or {}
@@ -249,6 +259,19 @@ class Casa:
         return {
             one.id: {"name": one.name, "amount": reais(one.amount), "until": str(one.until) if one.until else None, "saved": reais(one.saved)}
             for one in Metas(self.store).all()
+        }
+
+    def _cotas(self) -> dict[int, dict[str, Any]]:
+        return {one.id: {"name": one.name, "limit": f"{Decimal(one.limit) / 100:.2f}"} for one in Cotas(self.store).terms()}
+
+    def _fixos(self) -> dict[int, dict[str, Any]]:
+        last = {one.id: (one.kind, one.terms[-1]) for one in previstos.fixos(self.store.db) if one.last is None}
+        return {
+            number: {
+                "name": terms.name, "amount": f"{Decimal(terms.cents) / 100:.2f}", "day": terms.day, "kind": kind,
+                "counterparty": terms.counterparty, "category": ", ".join(terms.categories) or None,
+            }
+            for number, (kind, terms) in last.items()
         }
 
     def _waiting(self, written: datetime) -> set[str]:

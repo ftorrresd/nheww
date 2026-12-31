@@ -17,7 +17,7 @@ import {
 import type { Categories, Category, Held, MergeOffer } from "./api-types";
 import { cotasFollow } from "./cotas";
 import { Field } from "./field";
-import { Frame, Gone } from "./form";
+import { Frame, Gone, Listed, type OpenedProps } from "./form";
 import { CategoryIcon } from "./icons";
 import type { Panel } from "./painel";
 
@@ -138,15 +138,33 @@ export function CategoryList({ panel }: { panel: Panel }) {
   );
 }
 
+/** The form of one that a line of the conversa is about (opening.tsx). */
+export function CategoryOpened({ panel, id, remove, onClose }: OpenedProps) {
+  return (
+    <Listed all={panel.categories} onClose={onClose}>
+      {({ seen, close }) => (
+        <CategoryDialog
+          one={seen.categories.find((one) => one.id === id)}
+          list={seen.categories}
+          first={remove ? "remove" : "edit"}
+          onList={(list) => panel.categories.take(list)}
+          onClose={close}
+        />
+      )}
+    </Listed>
+  );
+}
+
 interface DialogProps {
   one: Category | null | undefined; // as it is now; null: a new one; undefined: it is gone
   list: Category[];
+  first?: "edit" | "remove"; // the step it opens at
   onList: (list: Categories, said: string) => void; // it was done, and this is the list now
   onClose: () => void;
 }
 
-function CategoryDialog({ one, list, onList, onClose }: DialogProps) {
-  const [step, setStep] = useState<"edit" | "merge" | "remove">("edit");
+function CategoryDialog({ one, list, first = "edit", onList, onClose }: DialogProps) {
+  const [step, setStep] = useState<"edit" | "merge" | "remove">(first);
   const dialog = useRef<HTMLDialogElement>(null);
 
   const close = () => dialog.current!.close(); // the focus goes back to where it was

@@ -153,7 +153,9 @@ the device.
 | "a loja devolveu 200 do casaco", or an estorno on a list | Records an estorno, in the category of the purchase when it finds it, and asks when it cannot tell. Money that somebody else pays back (a friend, your employer) is income |
 | "devolvi a geladeira que foi em 10x" | Asks what the shop did: a credit is one estorno and the parcelas go on; parcelas that were cancelled leave the purchase |
 | Tap "Adicionar lançamento" (on a phone, the "+" at the top) and fill in the form | Records it, also when the model is out of reach. Its line appears in the conversa with who added it. It warns when the entry looks like one already recorded, and you decide |
-| "aluguel 2.400 todo dia 5", "o aluguel vai pra 2.600 em março", "a internet acaba em maio" | Shows a button that creates, changes or ends the fixo, for one of you to press. What is missing it asks |
+| "aluguel 2.400 todo dia 5", "o aluguel vai pra 2.600 em março", "a internet acaba em maio" | Creates or changes the fixo at once, and asks for what is missing. To end one it shows a button, for one of you to press. If you only mention it ("todo mês pago 90 de academia"), it shows a button too |
+| "cria a categoria Viagem", "no máximo 800 por mês com restaurantes", "a cota do mercado agora é 900" | Creates the category or the cota, or changes it. A line says what was done, with the values before and after, and "Editar" on it opens the form. The same goes for fixos and metas |
+| "tira a cota de restaurantes", "não quero mais a meta da viagem" | Shows a "Remover" button. nheww removes nothing itself: a person taps, reads what goes with it and confirms |
 | "queremos juntar 5.000 pra viagem até julho", "guardei 300 pra viagem", "tirei 100 da meta da viagem" | Creates the meta, puts money in it or takes it out. It is not a lançamento |
 | "não teve faxina este mês" | Takes it that there is nothing to pay this month. The fixo goes on |
 | "jantar no Sabor Mineiro, 100, foi na viagem" | Records it in Restaurantes and in Viagem. It chooses one category by itself, and adds others only when you, or something it was asked to remember, name them |
@@ -179,8 +181,8 @@ that money changed hands, it asks. If it is not sure that it was spoken to, it s
 "@nheww" calls it. While it works on a message, the top of the conversa says "nheww está digitando…" too.
 
 **Everyone sees everything.** There is one conversa, so what someone records, changes or restores
-is there for all, with who did it. A category renamed or something nheww was asked to remember is
-said there too, in a line ("✅ Categoria Lanches renomeada para Padaria").
+is there for all, with who did it. A category, a cota, a meta or a fixo that nheww created or changed, or something it was asked to remember, is
+said there too, in a line.
 
 **Who was paid.** Every entry has a counterparty: the shop, company or person on the other
 side ("iFood", "Ronalda", "Padaria Pão Quente"). nheww takes it from your message or from the
@@ -232,7 +234,7 @@ it was told. If both answer, the first counts and nheww tells the other. "Deixa 
 The other details are asked after recording (the payment method, usually), so those
 entries exist even if you never answer.
 
-**Cotas.** A cota is how much you mean to spend in a month on one or more categories. Create one in the
+**Cotas.** A cota is how much you mean to spend in a month on one or more categories. Tell nheww, or create one in the
 Painel, under "Cotas", with "Nova cota"; tap it to see its lançamentos, change it or remove it. A category
 can be in one cota only. A lançamento with categories in two cotas counts whole in each, and once in a cota
 that has both. The bar shows how much was used, with a mark for how far the month is, and says it
@@ -346,8 +348,8 @@ o #2"). It cannot be corrected while excluded. After that the entry, its history
 erased for good; what you wrote about it in the conversa stays
 (see "What is kept, and for how long"). Both need a connection.
 
-Asked to merge two categories, nheww puts a "Juntar" button in the conversa, and a person taps and
-confirms. It cannot forget something it was asked to remember either: "Memórias", in "Sua conta", has the list, where anyone
+Asked to merge two categories, nheww puts a "Juntar" button in the conversa, asked to remove a category, a cota or a meta, a
+"Remover" button, and asked to end a fixo, one that ends it. A person taps and confirms. It cannot forget something it was asked to remember either: "Memórias", in "Sua conta", has the list, where anyone
 takes back what no longer holds.
 
 **At the daily limit** (`NHEWW_DAILY_RUN_LIMIT`) people also go on writing, and a message that needed
@@ -820,7 +822,8 @@ src/nheww/
   search.py      the search of the conversa     categories.py  merging and removing categories
   removing.py    what goes with a category that is removed, and what needs another
   ahead.py       what the coming months have committed and free, and what this one still expects
-  fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
+  asked.py       the amounts and days that somebody said     ending.py  the end of a fixo, which only a person decides
+  fixos.py       creating and changing a fixo    cotas.py  the limits by category, and who is told
   contas.py      the accounts at banks           banks.py  the banks, and their names
   cartoes.py     the credit cards, and what is on each fatura     faturas.py  the ones that the bank gave
   paying.py      the payment of a fatura        refunding.py  which purchase an estorno is of
@@ -845,6 +848,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
   src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/menu.tsx   what holding a message opens  src/gestures.ts  telling a hold, a slide and a scroll apart
+  src/opening.tsx the forms that a line of the conversa opens
   src/edit.tsx   the form of a lançamento      src/filing.tsx  choosing its categorias
   src/search.tsx  the full list: words and filters
   src/finder.ts, finding.tsx   the search of the conversa

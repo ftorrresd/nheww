@@ -111,8 +111,8 @@ async def test_fixos_of_every_month_and_the_buttons_follow(casa, ana):
     for name, its_own in (("Aluguel", ["Casa", "Contas"]), ("Luz", ["Contas"])):
         fixo = {key: value for key, value in RENT.items() if key != "category"} | {"name": name, "categories": its_own}
         await make(ana, fixo)
-    offer = {"what": "create", "name": "Academia", "kind": "expense", "counterparty": "Academia Lua", "category": "Contas", "day": 10, "amount": 90}
-    await tell(casa, ana, "@nheww todo mês 90 de academia, em contas", "a", use(("offer_fixo", offer)), say("É só confirmar no botão abaixo, Ana."))
+    offer = {"name": "Academia", "kind": "expense", "counterparty": "Academia Lua", "category": "Contas", "day": 10, "amount": 90}
+    await tell(casa, ana, "@nheww todo mês 90 de academia, em contas", "a", use(("save_fixo", offer)), say("É só confirmar no botão abaixo, Ana."))
     assert await leaving_of(ana, "Contas") == {"lose": NONE | {"fixos": 1}, "need": NONE | {"fixos": 1}}
     assert (await remove(ana, "Contas", "Outros")).status_code == 200
     assert {one["name"]: one["categories"] for one in await fixos_listed(ana)} == {"Aluguel": ["Casa"], "Luz": ["Outros"]}
@@ -126,8 +126,8 @@ async def test_fixos_of_every_month_and_the_buttons_follow(casa, ana):
 
 
 async def test_a_button_for_a_fixo_goes_with_its_only_categoria(casa, ana):
-    offer = {"what": "create", "name": "Academia", "kind": "expense", "counterparty": "Academia Lua", "category": "Saúde", "day": 10, "amount": 90}
-    await tell(casa, ana, "@nheww todo mês 90 de academia, em saúde", "a", use(("offer_fixo", offer)), say("É só confirmar no botão abaixo, Ana."))
+    offer = {"name": "Academia", "kind": "expense", "counterparty": "Academia Lua", "category": "Saúde", "day": 10, "amount": 90}
+    await tell(casa, ana, "@nheww todo mês 90 de academia, em saúde", "a", use(("save_fixo", offer)), say("É só confirmar no botão abaixo, Ana."))
     assert (await remove(ana, "Saúde")).status_code == 200
     offered = (await items(ana))[-1]
     assert (offered["text"], offered["fixo"]) == ("Ana removeu a categoria Saúde. O fixo Academia não foi criado.", None)

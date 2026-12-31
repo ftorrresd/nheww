@@ -23,7 +23,7 @@ import type { Choices, Fixo, FixoGiven, Fixos, Item, Previsto } from "./api-type
 import type { Chat } from "./chat";
 import { Arrow } from "./entry";
 import { Field } from "./field";
-import { Frame, Gone } from "./form";
+import { Frame, Gone, Listed, type OpenedProps } from "./form";
 import { inOnePiece } from "./links";
 import { roomFor, What } from "./meta";
 import { Filing, MORE_THAN_ONE } from "./filing";
@@ -307,6 +307,22 @@ export function FixoList({ panel }: { panel: Panel }) {
         />
       )}
     </>
+  );
+}
+
+/** The form of one that a line of the conversa is about (opening.tsx). */
+export function FixoOpened({ panel, id, onClose }: OpenedProps) {
+  return (
+    <Listed all={panel.fixos} onClose={onClose}>
+      {({ seen, close }) => (
+        <FixoDialog
+          one={seen.fixos.find((one) => one.id === id)}
+          today={seen.today}
+          onList={(list) => panel.fixos.take(list)}
+          onClose={close}
+        />
+      )}
+    </Listed>
   );
 }
 

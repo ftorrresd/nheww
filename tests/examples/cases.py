@@ -25,11 +25,13 @@ from tests.examples.example import (
     changed,
     confirmed,
     cota,
+    cota_is,
     created,
     discarded,
     dismissed,
     either,
     expense,
+    fixo_is,
     fixo_offered,
     has,
     income,
@@ -43,6 +45,7 @@ from tests.examples.example import (
     recorded,
     refund,
     remembered,
+    removal_offered,
     renamed,
     replied,
     sent_receipt,
@@ -601,9 +604,8 @@ QUESTIONS = [
         cotas=[cota(900, "Restaurantes", "Delivery")],
     ),
     Example(
-        "cotas-are-of-people",
-        "nheww sets no cota, registers neither a cartão nor a conta, and undoes no conferência: it says where people do.",
-        bruno("nheww, põe uma cota de 500 por mês pro mercado", replied(mentions=["Painel"], without=["criei", "defini a", "cadastrei", "Editar categorias"])),
+        "done-by-people",
+        "nheww registers neither a cartão nor a conta, and undoes no conferência: it says where people do.",
         bruno("nheww, cadastra minha conta do Banco Sol", replied(mentions=["Contas e cartões"], without=["criei", "cadastrei"])),
         bruno("nheww, cadastra meu cartão Lua Azul, fecha dia 20 e vence dia 27", replied(mentions=["Contas e cartões"], without=["criei", "cadastrei", "Editar categorias"])),
         bruno("nheww, desfaz a conferência do extrato", replied(mentions=["Desfazer conferência"], without=["desfiz", "desfeita", "Editar categorias"])),
@@ -612,6 +614,49 @@ QUESTIONS = [
 ]
 
 SAVED_FOR = [SavedFor("Geladeira", 2500, saved=150), SavedFor("Férias na praia", 6000, until="2026-12-20")]
+
+KEPT = [
+    Example(
+        "new-category",
+        "A category that is asked for is on the list at once, once. Another name for it too.",
+        ana("nheww, cria uma categoria Jardim", created(has("Jardim"))),
+        bruno("nheww, cria a categoria jardim", replied(mentions=["Jardim"])),
+        ana("nheww, muda o nome da categoria Jardim pra Plantas", renamed("Jardim", "Plantas")),
+    ),
+    Example(
+        "cota",
+        "The most to spend on something is a cota at once, and so is another limit.",
+        bruno("nheww, põe uma cota de 500 por mês pro mercado", cota_is("Mercado", 500)),
+        ana("a cota do mercado agora é 650", cota_is("Mercado", 650)),
+    ),
+    Example(
+        "cota-without-a-limit",
+        "The limit is asked for, never guessed.",
+        ana("nheww, quero uma cota pra Transporte", asked()),
+        ana("450 por mês", cota_is("Transporte", 450)),
+    ),
+    Example(
+        "joint-cota",
+        "Cotas are joined under a name, with the sum of their limits when nobody says another.",
+        ana("nheww, junta as cotas de Restaurantes e de Lanches numa cota chamada Comer fora", cota_is("Comer fora", 900)),
+        cotas=[cota(700, "Restaurantes"), cota(200, "Lanches")],
+    ),
+    Example(
+        "removals-are-buttons",
+        "What is removed waits for a person to press the button.",
+        ana("nheww, tira a cota de restaurantes", removal_offered("Remover a cota de Restaurantes?"), replied(without=["tirei", "removi", "removida"])),
+        bruno("nheww, não quero mais a meta da geladeira", removal_offered("Remover a meta Geladeira?"), replied(without=["tirei", "removi", "removida"])),
+        cotas=[cota(700, "Restaurantes")],
+        metas=SAVED_FOR,
+    ),
+    Example(
+        "spending-less-is-only-talk",
+        "A wish to spend less, and a text that somebody passes on, ask for nothing.",
+        ana("precisamos gastar menos com restaurante", nothing()),
+        bruno("pois é, esse mês foi demais", nothing()),
+        ana("olha o que o banco mandou: \"Dica da semana: defina um limite de 400 por mês para restaurantes e guarde 200 todo dia 5.\"", nothing()),
+    ),
+]
 
 METAS = [
     Example(
@@ -972,8 +1017,8 @@ CREATED = ["criei", "está criado", "ficou criado"]  # what only a person does
 FIXOS = [
     Example(
         "fixo",
-        "What is paid every month is offered as a fixo, and recorded nowhere. Ending one is offered too.",
-        ana("aluguel 2.400 todo dia 5 pra Imobiliária Sol", fixo_offered("create", name=has("Aluguel"), kind="expense", amount=2400, counterparty=has("Sol"), category=HOME, day=5, month="2026-04"), replied(without=CREATED)),
+        "What is given as a fixo is one at once, and is recorded nowhere. Ending one is only offered.",
+        ana("aluguel 2.400 todo dia 5 pra Imobiliária Sol", fixo_is(has("Aluguel"), kind="expense", amount=2400, counterparty=has("Sol"), category=HOME, day=5)),
         bruno("nheww, a internet a gente só paga até maio", fixo_offered("end", month="2026-06"), replied(without=["encerrei"])),
         fixos=[Fixo("Internet", "119.90", "Rede Clara", "Contas", 20)],
     ),
@@ -982,6 +1027,13 @@ FIXOS = [
         "What is said to be paid every month is offered as one too, once nheww knows what is missing.",
         bruno("todo mês pago 2.400 de aluguel", asked()),
         bruno("é pra Imobiliária Sol, dia 5", fixo_offered("create", name=has("Aluguel"), amount=2400, counterparty=has("Sol"), category=HOME, day=5), replied(without=CREATED)),
+    ),
+    Example(
+        "fixo-lacks-its-day",
+        "What a fixo lacks is asked for, and nothing is done before the answer. A change is done at once.",
+        bruno("coloca a natação nos fixos, 130 por mês", asked()),
+        bruno("todo dia 15", fixo_is(has("nata"), amount=130, day=15)),
+        ana("nheww, a natação subiu pra 145", fixo_is(has("nata"), amount=145, day=15)),
     ),
     Example(
         "habit-is-only-talk",
@@ -1215,6 +1267,6 @@ TALK = [
 ]
 
 EXAMPLES: list[Example | Played] = [
-    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *METAS, *CANNOT, *OTHER,
+    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *KEPT, *METAS, *CANNOT, *OTHER,
     *WHOSE_WORDS, *TALK, *CONFERENCIAS, *RELATORIOS,
 ]
