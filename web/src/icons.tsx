@@ -9,6 +9,7 @@ const LINES = {
   joint: "M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5",
   metas: "M22 12a10 10 0 1 1-10-10M17 12a5 5 0 1 1-5-5M12 12l6-6m-1 1V4l4-3v3h3l-4 3Z",
   fixos: "M5 22V2l3 2 4-2 4 2 3-2v20l-3-2-4 2-4-2zM9 9h6M9 14h4",
+  relatorios: "M5 2h9l5 5v15H5zM14 2v5h5M9 18v-4m3 4v-7m3 7v-2",
   cartoes: "M2 5h20v14H2zM2 10h20M6 15h4",
   more: "M4 12h.2M12 12h.2M20 12h.2",
   // what is pressed

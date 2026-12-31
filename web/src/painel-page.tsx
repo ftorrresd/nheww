@@ -17,10 +17,11 @@ import { Avatar } from "./logo";
 import { Line } from "./messages";
 import { roomFor } from "./meta";
 import { inMeta, MetaList, MetaPage, type Moving, SavingLines } from "./metas";
-import { CATEGORIES, cameBack, FIXOS, type Panel, positive } from "./painel";
+import { CATEGORIES, cameBack, FIXOS, type Panel, positive, RELATORIOS } from "./painel";
 import { useFigures } from "./painel-line";
 import { dayName, fullMonth, periodName, shortMonth } from "./periods";
 import { backTo, isPart, parts, swap } from "./place";
+import { RelatorioList } from "./relatorios";
 import { ALL, FullList } from "./search";
 
 interface PainelPageProps {
@@ -36,7 +37,7 @@ interface PainelPageProps {
 }
 
 /** The Painel, the lançamentos behind one of its figures, or the list of categorias
- * or of fixos: the page of one address. */
+ * of fixos or of relatórios: the page of one address. */
 export function PainelPage(props: PainelPageProps) {
   const { panel, onEdit, onComplete, onSaving, onRegister } = props;
   useFigures(panel);
@@ -48,8 +49,9 @@ export function PainelPage(props: PainelPageProps) {
 
   // Back where the person was, once there is something to scroll.
   const { of: kept } = parts(here);
-  const managed = kept === CATEGORIES ? panel.categories : kept === FIXOS ? panel.fixos : null;
-  const part = isPart(kept) && kept !== FIXOS && kept !== CATEGORIES; // of the Painel, by itself
+  const managed =
+    kept === CATEGORIES ? panel.categories : kept === FIXOS ? panel.fixos : kept === RELATORIOS ? panel.relatorios : null;
+  const part = isPart(kept) && kept !== FIXOS && kept !== CATEGORIES && kept !== RELATORIOS; // of the Painel, by itself
   const { figures } = panel;
   const there = managed
     ? managed.seen !== null
@@ -98,7 +100,13 @@ export function PainelPage(props: PainelPageProps) {
       )}
       {managed ? (
         <>
-          {kept === FIXOS ? <FixoList panel={panel} /> : <CategoryList panel={panel} />}
+          {kept === FIXOS ? (
+            <FixoList panel={panel} />
+          ) : kept === RELATORIOS ? (
+            <RelatorioList panel={panel} />
+          ) : (
+            <CategoryList panel={panel} />
+          )}
           <Problem of={managed} />
         </>
       ) : part ? (
@@ -130,7 +138,7 @@ export function PainelPage(props: PainelPageProps) {
   );
 }
 
-export function Problem({ of }: { of: Panel["figures" | "list" | "categories" | "fixos"] }) {
+export function Problem({ of }: { of: Panel["figures" | "list" | "categories" | "fixos" | "relatorios"] }) {
   if (!of.problem) return null;
   return (
     <div class="trouble">

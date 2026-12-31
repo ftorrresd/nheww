@@ -14,7 +14,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
                                 │ agent.py      model loop with its tools        │    (chat, vision,
                                 │ money.py      every figure: Painel and answers │     speech-to-text)
                                 │ conversa.py   the one way nheww writes         │
-                                │ scheduler.py  expiry, credits, reminders       │
+                                │ scheduler.py  expiry, reminders, relatórios    │
                                 │ nightly.py    the copy of every night          │──▶ Google Drive
                                 │      │                                         │
                                 │ /data/nheww.db  SQLite: all state, the conversa│
@@ -47,7 +47,8 @@ and `KeptFiles`, which keeps them on the disk; the tests use a conversa that als
 written, and files held in memory.
 
 nheww writes only in answer to someone, or to say what somebody has to know: a subject expired, the
-credits are running low, ended or returned, a fixo is due today, a meta was reached, a copy failed, or the data was restored. It used to send daily, weekly and monthly reports, and charts as images;
+credits are running low, ended or returned, a fixo is due today, a meta was reached, a copy failed, or the data was restored. And it tells what people asked to be told
+every day, week or month (section 2, "Relatórios"): it used to send reports of its own choosing, and charts as images, and
 both were removed, along with a terminal chat for trying it locally, because the app
 does their work: its Painel shows the figures, and it runs locally. Asked for a
 chart, nheww answers with the figures in text and points to the Painel: it has no tool that sends
@@ -68,6 +69,10 @@ that must always hold are code, and the model is only told that they exist:
 | Only a person creates, changes or removes a cota | `web/cotas.py`, for a logged-in device; no tool of the model does it |
 | Only a person registers, changes or removes a conta or a cartão | `web/contas.py` and `web/cartoes.py`, for a logged-in device; no tool of the model does it |
 | The agência and the whole number of a conta never reach the model | `prompts.py` (`_conta_line`) writes the name, the bank, the owners and the last four digits. The text of an extrato is masked before the model sees it or a line of it is kept (`recognising.hidden`), whatever kind of file it came in. The model's queries see only `ledger`, and `audit_log` gets no number. `tests/test_contas.py` looks at everything that is sent. **But for a picture:** a photo, a screenshot or a scanned page has no text to mask, so the model that reads it sees what is on it, and what it reads is masked after that |
+| A relatório changes nothing, whatever its text asks for | `tools.py` (`_READING_TOOLS`): its run has the four tools that only read, and a call of any other is refused as one that does not exist |
+| A relatório comes once for each of its times, on that day or not at all | `relatorios.py`, `engine.py` (`tell`): that it came is written in the transaction that puts it in the conversa, which looks first whether somebody paused, changed or removed it |
+| What days a relatório is about, unless its text names others | `relatorios.period`. The model is told the first and the last |
+| Only a person creates, changes, pauses or removes a relatório, and ten come at most | `relatorios.py`, for a logged-in device through `web/relatorios.py`; no tool of the model does it |
 | Only a person removes a meta, or excludes what was put into one | `exclusion.py`, for a logged-in device; `web/metas.py` is what calls it, and nothing that runs the model imports it |
 | No more leaves a meta than was put into it | `metas.py`: every change adds it all up again in its own transaction, and is undone when the sum would be below zero |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
@@ -1061,7 +1066,7 @@ name "nheww". The others are told as of any message.
   lançamento pendente that expires after ten minutes is not told of again.
 
 **nheww's own words do not notify** otherwise: not its answers, nor its questions, nor that the credits are back.
-They follow from what a person did, and the others were told of that. There are six exceptions more. A conferência tells everyone, also whoever began it, that it has questions and that it is over: once each (`conferencias.told`), however it goes on and off between
+They follow from what a person did, and the others were told of that. There are seven exceptions more. A relatório tells everyone that it came, with its name and how it begins (`relatorios_told.notified`), unless the conversa is on the screen. A conferência tells everyone, also whoever began it, that it has questions and that it is over: once each (`conferencias.told`), however it goes on and off between
 them. One that needed no answer tells only the second, and one that was ended before it compared anything tells nothing. In the reminder of the next morning, below, one that still asks counts as one thing, once. A cota that reached 80% or 100% is
 told to everyone, also where the conversa is on the screen, because nothing in it says so (see "Cotas"). An expense that is
 expected (a previsto) is told once, at 10:00 of the day before, to everyone, unless it was confirmed or dismissed by then; if nheww was off that
@@ -2329,6 +2334,40 @@ person leaves, to be undone. In the conversa each is a receipt as a lançamento 
 question before excluding, and the way back, are one component for both (`Excluding` in `entry.tsx`). If the answer to a form is lost
 and it is sent again with something else typed, it opens what had been recorded, to be corrected.
 
+### Relatórios
+
+A relatório is what somebody asked to be told again and again (#102): a name, a text in their own words, and when it comes. It is of the
+casa, and anybody creates, changes, pauses or removes any. `relatorios.py` has all the rules, for the page (`web/relatorios.py`)
+and for whatever else creates one; `telling.py` makes what it says; `Engine.tell` has it come.
+
+- **When it comes.** Every day, on a day of the week, or on a day of the month (the last one, in a month without it), at an hour of the casa's
+  clock. The page suggests 8:00, on Sunday and on the 1st. The scheduler wakes for the next one.
+- **What it is about** is worked out by the program: the day before, the week from Sunday to Saturday that ended last, as in the
+  Painel, or the month before. The model is told the first and last day, how `get_figures` takes them, and how many
+  lançamentos there are. If the text names a period of its own ("este mês"), the model goes by that. Nothing
+  to tell is still told, in one line.
+- **Its run** (`RELATORIO_PROMPT`) has the instructions on reading, on answering about the money and on writing, and the four
+  tools that read. Its text goes to the model behind bars, as everything that people wrote, with who wrote it. That it can change nothing does
+  not rest on the text or on the model: the other tools are not there.
+- **Exactly once.** `done_until` says up to when its times are over. It moves in the transaction that puts the item in the conversa, so a
+  nheww that stops before it makes the relatório again at the start, and one that stops after it does not. That transaction looks at the
+  relatório as it is by then: paused, removed or moved to another time, nothing is said; with another text or name, it is made again. A change of
+  when it comes, and going on after a pause, move `done_until` to now, so no time that is over is made up for.
+- **Only on its day.** If nheww was off at the hour, or had no credits, it comes when that is over, if the day is still the
+  same. Without credits nothing is said of it: the conversa already says that they ended.
+- **When it does not work,** it is tried again as a message is, after some minutes, four times at most and on the same day, and then the conversa
+  says that it could not be made. The tries are counted before they begin, so one that ends nheww does not do so at every start.
+- **The daily limit** counts its runs, also those of a try. Past it the conversa says that the relatório did not come, once.
+- **Apart from the messages.** It is no event of the queue, so nobody waits for one, and one that begins at 23:59 still comes
+  after midnight. Several that are due come one after the other.
+- **A reply to it** goes to a thread that it has of its own. The run that answers is told which relatório it was, its text and the period
+  (`relatorios_told`, `Relatorios.behind`), so "e no mês passado?" has something to follow.
+- **"Testar agora"** makes one from what is in the form, saved or not, and answers whoever asked. Nothing goes into the conversa, and it is
+  kept nowhere: `runs` has its tokens, and `audit_log` which tools it called, without what was asked or found.
+- **Two people at once.** A change and a removal name the revision that was on the screen, and an older one is refused with the relatório as it is now.
+- **Ten at most** that come. The paused ones do not count, and one goes on again only if there is room.
+- **Removing one** erases its text, also from what a reply is told. What it said stays in the conversa under its name, as any other item.
+
 ### How an entry is shown
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
@@ -2558,7 +2597,7 @@ and never files an entry by itself, so a wrong guess is corrected like any other
 ### The instructions
 
 What the model is told is in English, and the sentences nheww is to say are in Portuguese. It is
-in five places, each read when it matters:
+in these places, each read when it matters:
 
 | Where | What is there | Read by |
 |---|---|---|
@@ -2566,6 +2605,7 @@ in five places, each read when it matters:
 | The tool descriptions and fields (`tools.py`) | What a tool is for, how each field is filled in, when it is the right one | Every run |
 | The context (`FIXOS_NOTE`, `CARDS_NOTE`, `CONTAS_NOTE`, `METAS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, cartões, contas, metas, pending entries, earlier conversations or a long document | The runs that have one |
 | The results and errors of the tools (`tools.py`, `store.refuse_deleted`) | What to do next, at the moment it is known: an equal entry, a deleted one, a month that is over, what is left to say (`your_reply`) | The run it happened in |
+| `prompts._RELATORIO` | What a relatório is, and how it is written | The run of one, with the parts of `SYSTEM_PROMPT` that it needs |
 | `router.INSTRUCTIONS` | What a message is | The first step |
 | `router.ABOUT_ASKED` | How an answer to a conferência is told from a new payment | The first step, when one asks |
 | `answering.INSTRUCTIONS` | What the words of an answer to a conferência mean | The small run that reads one |
@@ -2779,6 +2819,8 @@ a border, and a dashed one when it is only expected.
 | `metas` | What the casa saves for: name, amount, day, and the item that said it was reached. One that was removed keeps its row. |
 | `savings` | Money put into a meta (above zero) or taken out (below): when it happened, whose it was, who told it, in which message or form, its line in the conversa, and since when it is excluded. |
 | `saving_changes` | What was done to each of those, as `entry_changes` has it of an entry. |
+| `relatorios` | What the casa asked to be told: name, text, how often, day, hour, whether it is paused, who made it, wrote its text and changed it last, up to when its times are over (`done_until`), and the tries of the one that is due. One that was removed is gone. |
+| `relatorios_told` | Of each item that is a relatório: which one, its text then and the period, for a reply to it, and whether people were notified. Of one that was removed only the period stays. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, the conta it left or reached (two of a transferência) and whether nheww filled it in, who paid or received, who reported, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. |
 | `transaction_categories` | The categorias of each lançamento, in their order: one at least for a gasto or an estorno, and none twice. Of a purchase each parcela has its own. Read and written through `filing.py`. |
@@ -2806,7 +2848,7 @@ a border, and a dashed one when it is only expected.
 | `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. One that an extrato told has its movimento, why it is a doubt, the lançamentos it may be and the ones that a person said it is not, and no line. |
 | `notes` | Things you asked it to remember. |
 | `audit_log` | Every tool call: arguments, result, who triggered it. |
-| `runs` | One row per agent run: steps, tokens, error. Feeds the daily limit and cost queries. |
+| `runs` | One row per agent run: steps, tokens, error, and whether it was for a relatório, which has no thread. Feeds the daily limit and cost queries. |
 | `jobs` | Small states that survive a restart: the days of the last copies and what was said of them, when the database was last restored, whether the queue is held for lack of credits, when the balance was last read and whether it was enough. |
 
 The view `ledger` (confirmed entries with names resolved, the person as `person`, the amount
@@ -3583,8 +3625,10 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 - They spend credits, so they never run with the tests. The run stops when the credits end or the
   key is refused, and the key is never written out.
 
-There are 141 examples, the most the test allows (`tests/test_examples.py`). Each covers something that nothing else does, so
+There are 145 examples, the most the test allows (`tests/test_examples.py`). Each covers something that nothing else does, so
 one is replaced only when another says the same.
+
+**Four are of the relatórios** (`relatorios.py`): the days it is about, a day without anything, a text with its own period and one that asks to record. They were not run on the real model yet (#104).
 
 **Six are of the conferência** (`conferencias.py`, played by `by_phone.py`): real files over HTTP, as the app sends them, and what is on the page, in the ledger and in the Painel after it, to the cent.
 
@@ -3746,6 +3790,11 @@ Verified here, with the automated tests and manual runs:
   words; what is not read with the app hidden, on another page, under a form or further down; what
   was read offline told later; read on one device and gone from the other; how many requests ten seconds of
   chatting take; light and dark. Not tried on a phone.
+- **Relatórios:** over HTTP (`test_relatorios.py`): each comes once at its hour, with the period of the Painel; nheww off at the hour, back on
+  the same day and on the next; stopped while one is made and as it is written; two due together; no credits, a
+  provider that fails and the daily limit; paused, changed and removed just before and during it; a model that calls every
+  tool that writes; a try; a reply; the notification. In Chromium (`test_browser_relatorios.py`): the list, the form, two people at once, light and dark, phone and computer. Not
+  tried on a phone, nor with the real model.
 - **Threads:** cleared when the run ends, kept while a question is open, forgotten after the
   waiting time with a notice that says the time and what became of the entry.
 - **Concurrency on SQLite:** a statement from another task while a transaction is open is

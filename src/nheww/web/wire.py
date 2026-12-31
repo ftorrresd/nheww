@@ -32,6 +32,8 @@ from ..models import (
     Activity,
     Device,
 )
+from ..relatorios import MAX_NAME as MAX_RELATORIO
+from ..relatorios import MAX_TEXT
 from ..tools import Method
 
 
@@ -463,6 +465,7 @@ class Unfit(Wire):
         "agency",
         "number",
         "owners",
+        "text",
     ]
 
 
@@ -745,6 +748,7 @@ class Item(Wire):
     key: str | None  # the one its author's device gave it
     text: str
     blocks: list[Lines]  # what nheww laid out in its `text`: its tables, mostly
+    titled: bool  # the first line of the `text` is the name of a relatório
     entry: Entry | None
     pending: Pending | None
     question: Question | None
@@ -1750,6 +1754,97 @@ class DevMode(Wire):
     logins: list[str]  # the invented people
     password: str  # of all of them
     assistant: bool  # False: there is no key for the model, and nheww is unavailable
+
+
+Every = Literal["day", "week", "month"]
+DayOfOne = Annotated[
+    int, Field(strict=True, ge=0, le=31)
+]  # of the week from 0, a Sunday; of the month
+HourText = Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+RelatorioName = Annotated[str, StringConstraints(max_length=MAX_RELATORIO, strip_whitespace=True)]
+RelatorioText = Annotated[str, StringConstraints(max_length=MAX_TEXT, strip_whitespace=True)]
+
+
+class RelatorioShown(Wire):
+    """What the casa asked to be told again and again."""
+
+    id: int
+    revision: int
+    name: str
+    text: str
+    every: Every
+    day: int | None  # None: every day
+    time: str  # "08:00"
+    paused: bool
+    next: datetime | None  # None while it is paused
+    created_by: str
+    changed_by: str
+
+
+class RelatorioSuggested(Wire):
+    """The day and the hour of one that nobody said another of."""
+
+    every: Every
+    day: int | None
+    time: str
+
+
+class Relatorios(Fresh):
+    relatorios: list[RelatorioShown]  # the paused ones last
+    most: int  # that may come
+    suggested: list[RelatorioSuggested]
+
+
+class NewRelatorio(Wire):
+    name: RelatorioName
+    text: RelatorioText
+    every: Every
+    day: DayOfOne | None
+    time: HourText
+
+
+class RelatorioChange(Wire):
+    """What the person changed, and nothing else. `revision` is the one they last saw. When it comes is one thing: `every`,
+    `day` and `time` go together."""
+
+    revision: Revision
+    name: RelatorioName | None = None
+    text: RelatorioText | None = None
+    every: Every | None = None
+    day: DayOfOne | None = None
+    time: HourText | None = None
+    paused: bool | None = None
+
+    @model_validator(mode="after")
+    def _whole(self) -> RelatorioChange:
+        if (self.every, self.time) != (None, None) and None in (self.every, self.time):
+            raise ValueError("when it comes is one thing")
+        if self.day is not None and self.every is None:
+            raise ValueError("when it comes is one thing")
+        return self
+
+
+class RelatorioSeen(Wire):
+    revision: Revision
+
+
+class RelatorioOutdated(Wire):
+    """Somebody changed it meanwhile, and nothing was done. `relatorio` is how it is."""
+
+    error: str
+    relatorio: RelatorioShown
+
+
+class RelatorioTried(Wire):
+    text: RelatorioText
+    every: Every
+
+
+class RelatorioSaid(Wire):
+    """What it would say now, as an `Item` has it. It is kept nowhere."""
+
+    text: str
+    blocks: list[Lines]
 
 
 class Problem(Wire):

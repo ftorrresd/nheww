@@ -312,6 +312,8 @@ class Store:
         db.on_ledger.append(self.news.tell)
         # A fixo is another one: the scheduler looks again at when the next previsto is due.
         self.on_fixos: Callable[[], None] = lambda: None
+        # Likewise a relatório, and when the next one comes.
+        self.on_relatorios: Callable[[], None] = lambda: None
 
     def _local(self, moment: datetime) -> str:
         """A moment as the household's wall clock: '2026-12-02 19:30:00'."""
@@ -2691,7 +2693,7 @@ class Store:
         entry, whose line shows the question too. `merge`: the two categorias, by their ids, that its
         button merges. `previsto`: the one whose line it is, until it is confirmed. `fixo`: what its
         button does to a fixo ("create", "change" or "end"). `saving`: the money put into a meta or taken
-        out of it, whose line it is. `conferencia`: the one whose item it is. `message_at`: when the message it came
+        out of it, whose line it is. `titled`: it is a relatório, and begins with its name. `conferencia`: the one whose item it is. `message_at`: when the message it came
         from was sent, which is the last one of its thread before it; its own moment when there is
         none."""
         rows = self.db.rows(
@@ -2711,7 +2713,8 @@ class Store:
                    q.id AS question_id, q.text AS question, q.options, q.status, q.answer,
                    q.pending_id AS asked_about, who.name AS answered_by,
                    o.source_id, o.target_id, v.fixo_id, v.month, f.what,
-                   s.id AS saving_id
+                   s.id AS saving_id,
+                   EXISTS (SELECT 1 FROM relatorios_told WHERE message_id = m.id) AS titled
             FROM messages m
             LEFT JOIN users u ON u.id = m.user_id
             LEFT JOIN pending_entries p ON p.message_id = m.id
@@ -2745,7 +2748,7 @@ class Store:
             item = {
                 key: row[key]
                 for key in ("id", "changed", "direction", "person_id", "person", "kind", "text",
-                            "reply_to", "interrupted", "done", "key", "created_at", "deleted")
+                            "reply_to", "interrupted", "done", "key", "created_at", "deleted", "titled")
             }  # fmt: skip
             item["entry"] = (
                 self._transaction(row["transaction_id"], whole=bool(row["whole"]))
@@ -3852,23 +3855,26 @@ class Store:
         prompt_tokens: int,
         completion_tokens: int,
         error: str | None,
+        relatorio: bool = False,
     ) -> None:
         self.db.run(
             "INSERT INTO runs (thread_id, steps, tool_calls, prompt_tokens, completion_tokens, error,"
-            " started_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, now())",
+            " relatorio, started_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, now())",
             thread_id,
             steps,
             tool_calls,
             prompt_tokens,
             completion_tokens,
             error,
+            int(relatorio),
         )
 
     async def runs_since(self, since: datetime) -> int:
-        """The runs for what people wrote. Those of a conferência have no thread, and one extrato may need a hundred: they
+        """The runs for what people wrote, their relatórios too. Those of a conferência have no thread, and one extrato may need a hundred: they
         take none of the day's away from people."""
         return self.db.value(
-            "SELECT count(*) FROM runs WHERE started_at >= ?1 AND thread_id IS NOT NULL", since
+            "SELECT count(*) FROM runs WHERE started_at >= ?1 AND (thread_id IS NOT NULL OR relatorio)",
+            since,
         )
 
     async def job_key(self, name: str) -> str | None:

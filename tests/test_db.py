@@ -25,7 +25,7 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
         "users", "categories", "counterparties", "threads", "messages", "inbox", "attachments", "transactions", "transaction_categories",
         "questions", "notes", "audit_log", "runs", "jobs", "documents", "document_lines", "pages_read", "entry_changes",
         "devices", "atalhos", "files", "pending_entries", "former_categories", "merge_offers", "push_key", "push_subscriptions", "purchases",
-        "reactions", "cotas", "cota_terms", "cota_categories", "cota_parts", "cota_alerts",
+        "reactions", "cotas", "cota_terms", "cota_categories", "cota_parts", "cota_alerts", "relatorios", "relatorios_told",
         "fixos", "fixo_terms", "fixo_categories", "previstos", "fixo_offers",
         "contas", "conta_owners", "conta_holders", "cartoes", "cartao_digits", "cartao_terms", "fatura_notices",
         "metas", "savings", "saving_changes",

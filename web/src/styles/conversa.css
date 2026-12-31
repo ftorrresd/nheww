@@ -296,6 +296,11 @@
 .text strong {
   font-weight: 700;
 }
+.text .title {
+  display: block; /* the name of a relatório */
+  margin-bottom: 2px;
+  font-weight: 650;
+}
 .deleted .text {
   font-style: italic;
   color: var(--muted);

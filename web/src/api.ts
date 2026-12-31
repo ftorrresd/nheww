@@ -1,5 +1,11 @@
 // Everything the web app asks of the program. The shapes come from it (api-types.ts).
 import type {
+  RelatorioChange,
+  RelatorioOutdated,
+  RelatorioSaid,
+  Relatorios,
+  RelatorioSeen,
+  RelatorioTried,
   AbsentAnswered,
   Added,
   Alike,
@@ -59,6 +65,7 @@ import type {
   NewCartao,
   NewConta,
   NewEntry,
+  NewRelatorio,
   Newer,
   NewFixo,
   NewMessage,
@@ -96,7 +103,7 @@ export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly answer?: Partial<Outdated & CotaOutdated & CartaoOutdated & ContaOutdated & MetaOutdated & Unfit & Alike>, // what else the program said
+    readonly answer?: Partial<Outdated & CotaOutdated & CartaoOutdated & ContaOutdated & MetaOutdated & RelatorioOutdated & Unfit & Alike>, // what else the program said
   ) {
     super(message);
   }
@@ -151,7 +158,7 @@ async function ask(
 
 function refused(status: number, answer: string): Refused {
   if (status === 401) dispatchEvent(new Event(LOGGED_OUT));
-  let said: Problem & Partial<Outdated & CotaOutdated & CartaoOutdated & ContaOutdated & MetaOutdated & Unfit & Alike> = {
+  let said: Problem & Partial<Outdated & CotaOutdated & CartaoOutdated & ContaOutdated & MetaOutdated & RelatorioOutdated & Unfit & Alike> = {
     error: "O nheww teve um problema. Tente de novo daqui a pouco.",
   };
   try {
@@ -352,6 +359,20 @@ export const cartaoNow = (problem: unknown) =>
 /** How the cota is, when somebody changed it meanwhile and so nothing was done to it. */
 export const cotaNow = (problem: unknown) =>
   problem instanceof Refused ? problem.answer?.cota : undefined;
+
+/** What nheww tells by itself. Whatever is done to one is answered with all of them. */
+export const relatorios = () => read<Relatorios>(ask("GET", "/api/relatorios", undefined, soon()));
+export const addRelatorio = (sent: NewRelatorio) => read<Relatorios>(ask("POST", "/api/relatorios", sent, soon()));
+export const changeRelatorio = (id: number, sent: RelatorioChange) =>
+  read<Relatorios>(ask("PATCH", `/api/relatorios/${id}`, sent, soon()));
+export const removeRelatorio = (id: number, sent: RelatorioSeen) =>
+  read<Relatorios>(ask("POST", `/api/relatorios/${id}/remove`, sent, soon()));
+/** The model looks up several things for it, one after the other. */
+export const tryRelatorio = (sent: RelatorioTried) =>
+  read<RelatorioSaid>(ask("POST", "/api/relatorios/try", sent, AbortSignal.timeout(2 * READING)));
+/** How it is, when somebody changed it meanwhile and so nothing was done to it. */
+export const relatorioNow = (problem: unknown) =>
+  problem instanceof Refused ? problem.answer?.relatorio : undefined;
 
 /** What the casa saves for. Whatever is done to a meta is answered with all of them. */
 export const metas = () => read<Metas>(ask("GET", "/api/metas", undefined, soon()));

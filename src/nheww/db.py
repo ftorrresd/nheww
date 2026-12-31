@@ -410,6 +410,9 @@ class Database:
             ("cotas", "DELETE"),
             ("metas", "INSERT"),  # and metas.py here
             ("metas", "UPDATE"),
+            ("relatorios", "INSERT"),  # in no figure: their page shows when each comes
+            ("relatorios", "UPDATE OF revision, done_until"),
+            ("relatorios", "DELETE"),
             ("savings", "INSERT"),
             ("savings", "UPDATE"),
             ("savings", "DELETE"),

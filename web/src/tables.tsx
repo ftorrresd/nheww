@@ -161,8 +161,12 @@ export function inLine(item: Item): string {
 }
 
 /** The text of an item, as it is shown. */
-export function Words({ item }: { item: Pick<Item, "text" | "blocks" | "author"> }) {
-  const shown: ComponentChildren[] = partsOf(item).map((part) => {
+export function Words({ item }: { item: Pick<Item, "text" | "blocks" | "author"> & Partial<Pick<Item, "titled">> }) {
+  const shown: ComponentChildren[] = partsOf(item).map((part, n) => {
+    if (item.titled && n === 0 && "text" in part) {
+      const [title, ...rest] = part.text.split("\n");
+      return [<b class="title">{title}</b>, withSums(withLinks(inOnePiece(rest.join("\n"))))];
+    }
     if ("table" in part) return <Figures table={part.table} />;
     if ("block" in part) return <pre>{withLinks(inOnePiece(part.block))}</pre>;
     const said = withLinks(inOnePiece(part.text));

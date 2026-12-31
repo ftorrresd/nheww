@@ -673,6 +673,7 @@ export interface Item {
   key: string | null;
   text: string;
   blocks: Array<Lines>;
+  titled: boolean;
   entry: Entry | null;
   pending: Pending | null;
   question: Question | null;
@@ -912,6 +913,14 @@ export interface NewMeta {
 export interface NewPassword {
   current: string;
   new: string;
+}
+
+export interface NewRelatorio {
+  name: string;
+  text: string;
+  every: "day" | "week" | "month";
+  day: number | null;
+  time: string;
 }
 
 export interface NewSaving {
@@ -1156,6 +1165,63 @@ export interface Reaction {
   emoji: string;
 }
 
+export interface RelatorioChange {
+  revision: number;
+  name?: string | null;
+  text?: string | null;
+  every?: "day" | "week" | "month" | null;
+  day?: number | null;
+  time?: string | null;
+  paused?: boolean | null;
+}
+
+export interface RelatorioOutdated {
+  error: string;
+  relatorio: RelatorioShown;
+}
+
+export interface RelatorioSaid {
+  text: string;
+  blocks: Array<Lines>;
+}
+
+export interface RelatorioSeen {
+  revision: number;
+}
+
+export interface RelatorioShown {
+  id: number;
+  revision: number;
+  name: string;
+  text: string;
+  every: "day" | "week" | "month";
+  day: number | null;
+  time: string;
+  paused: boolean;
+  next: string | null;
+  created_by: string;
+  changed_by: string;
+}
+
+export interface RelatorioSuggested {
+  every: "day" | "week" | "month";
+  day: number | null;
+  time: string;
+}
+
+export interface RelatorioTried {
+  text: string;
+  every: "day" | "week" | "month";
+}
+
+export interface Relatorios {
+  ledger: number;
+  today: string;
+  relatorios: Array<RelatorioShown>;
+  most: number;
+  suggested: Array<RelatorioSuggested>;
+}
+
 export interface Result {
   place: number;
   file: number | null;
@@ -1309,7 +1375,7 @@ export interface Undoing {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "cotas" | "date" | "time" | "day" | "due" | "cartao" | "conta" | "to_conta" | "digits" | "bank" | "agency" | "number" | "owners";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "cotas" | "date" | "time" | "day" | "due" | "cartao" | "conta" | "to_conta" | "digits" | "bank" | "agency" | "number" | "owners" | "text";
 }
 
 export interface Uploaded {

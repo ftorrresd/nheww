@@ -308,6 +308,10 @@ const KEPT: [string, string][] = [
     "Fotos e documentos",
     "Ficam por 6 meses a partir do dia do envio, mesmo os comprovantes. Se você precisar por mais tempo, salve uma cópia. Antes disso, só somem se a mensagem for apagada ou, no caso de um comprovante, se o lançamento for apagado de vez. O que o nheww leu neles continua aparecendo na busca.",
   ],
+  [
+    "Relatórios",
+    "O nome e o texto ficam até alguém remover o relatório. O que já chegou continua na conversa, e os testes não ficam guardados.",
+  ],
   ["Áudios", "São apagados assim que viram texto."],
   [
     "Backups",

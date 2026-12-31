@@ -458,6 +458,7 @@ def _item(store: Store, item: dict[str, Any], visible: set[int], today: date) ->
         key=item["key"],
         text=text or "",
         blocks=[Lines(first=first, last=last) for first, last in blocks],
+        titled=bool(item["titled"]),
         # A question may refer to an entry too. It is no line of it: nothing was done.
         entry=entry_shown(item["entry"], item["marks"], item["receipt"], item["done"])
         if item["entry"] and item["done"]
