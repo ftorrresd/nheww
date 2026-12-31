@@ -248,7 +248,7 @@ def in_one_line(text: str) -> str:
 KINDS = {
     "expense": "Gasto",
     "income": "Receita",
-    "transfer": "Transferência",
+    "transfer": "Transferência interna",  # and not "Transferência": that is a method
     "refund": "Estorno",
 }
 

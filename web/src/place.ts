@@ -17,10 +17,11 @@
 //   "#/painel/meta/3"           what went into a meta, and came out of it
 //   "#/painel/conferencia/3"    a conferência of extratos: its item in the conversa leads here
 //   "#/cotas", "#/metas",       one part of the Painel by itself, as it is now: they are places of the rail
-//   "#/fixos", "#/contas"       "#/contas" has the cartões too, each under the conta that pays it
+//   "#/fixos", "#/categorias",  "#/contas" has the cartões too, each under the conta that pays it
+//   "#/contas"
 import { useEffect, useState } from "preact/hooks";
 
-const PARTS = ["cotas", "metas", "fixos", "contas"] as const;
+const PARTS = ["cotas", "metas", "fixos", "categorias", "contas"] as const;
 /** What of the Painel is a place of its own too. */
 export type Part = (typeof PARTS)[number];
 export const isPart = (of: string | undefined): of is Part => PARTS.some((one) => one === of);
