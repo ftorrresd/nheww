@@ -185,8 +185,10 @@ def routes(store: Store, registered: Callable[[int, int | None], None]) -> list[
 
 
 def every(store: Store) -> list[CartaoShown]:
-    kept, checked = cartoes.Cartoes(store), faturas.checked_until(store.db)
-    return [_shown(kept, one, checked.get(one.id)) for one in kept.all()]
+    kept = cartoes.Cartoes(store)
+    there = kept.all()
+    checked = faturas.checked_until(store.db, there)
+    return [_shown(kept, one, checked.get(one.id)) for one in there]
 
 
 def _shown(kept: cartoes.Cartoes, one: cartoes.Cartao, checked: date | None) -> CartaoShown:

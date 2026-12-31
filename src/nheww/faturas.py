@@ -1,8 +1,8 @@
 """The faturas that people sent, as the bank has them. Each is an extrato of its cartão (conferencias.py) with a month, and what is on it is what its movimentos
 are. So nothing of one is kept twice: undone, or taken out, it is not there, and cartoes.py works that fatura out again.
 
-**The closed one counts.** Of a cartão and a month people may send the open fatura, once or more, and then the closed one. Only the last of the closed ones
-is there, or of the open ones while there is none. What an open one had and the one after it has not is of that open one no more (`LEFT`): the lançamento stays,
+**The closed one counts.** Of a cartão and a month people may send the open fatura, once or more, and then the closed one. Only the closed one with the latest days
+is there, or the open one while there is none. What another one had and that one has not is of that fatura no more (`LEFT`): the lançamento stays,
 and is free to be on another fatura.
 
 **Which month** a fatura is of is said by the day it is due, then by the day it closed, by the day in the name of its file, and by its purchases (`month_of`). It is worked out once, when the file comes.
@@ -13,6 +13,7 @@ and is free to be on another fatura.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from sqlite3 import Row
@@ -27,11 +28,12 @@ from .previstos import months_after
 if TYPE_CHECKING:
     from .cartoes import Cartao
 
-# An open fatura `e` with another one after it, of the same month.
+# A fatura `e` with a better one of the same month. The one with the later days is better also when neither is known to be open: an open one that somebody sends after
+# the closing may not say what it was.
 _OVER = (
-    "(e.is_open AND EXISTS (SELECT 1 FROM extratos n JOIN conferencias nf ON nf.id = n.conferencia_id"
+    "(EXISTS (SELECT 1 FROM extratos n JOIN conferencias nf ON nf.id = n.conferencia_id"
     " WHERE n.cartao_id = e.cartao_id AND n.month = e.month AND n.id <> e.id AND NOT n.held AND nf.undone_at IS NULL"
-    " AND nf.step <> 'collecting' AND (NOT n.is_open OR n.id > e.id)))"
+    " AND nf.step <> 'collecting' AND (NOT n.is_open, n.last_day, n.id) > (NOT e.is_open, e.last_day, e.id)))"
 )
 # What such a one had (movimento `m` of `e`) that the later one does not have.
 LEFT = (
@@ -83,7 +85,7 @@ def days(db: Database) -> dict[int, dict[str, Days]]:
     found: dict[int, dict[str, Days]] = {}
     for row in db.rows(
         "SELECT e.cartao_id, e.month, e.is_open, e.closes, e.due, e.last_day FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id"
-        f" WHERE {_THERE} ORDER BY e.is_open DESC, e.id"
+        f" WHERE {_THERE} ORDER BY e.is_open DESC, e.last_day, e.id"
     ):
         found.setdefault(row["cartao_id"], {})[row["month"]] = Days(
             bool(row["is_open"]), row["closes"], row["due"], row["last_day"]
@@ -96,7 +98,7 @@ def sent(db: Database, cartao: int, first: str, last: str) -> dict[str, Sent]:
     there: dict[str, Row] = {}
     for row in db.rows(
         "SELECT e.*, f.step = 'finished' AS checked FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id"
-        f" WHERE {_THERE} AND e.cartao_id = ?1 AND e.month BETWEEN ?2 AND ?3 ORDER BY e.is_open DESC, e.id",
+        f" WHERE {_THERE} AND e.cartao_id = ?1 AND e.month BETWEEN ?2 AND ?3 ORDER BY e.is_open DESC, e.last_day, e.id",
         cartao,
         first,
         last,
@@ -169,16 +171,19 @@ def day_in_name(cartao: Cartao, name: str) -> date | None:
     return day if min(abs(one - day) for one in due) <= timedelta(days=5) else None
 
 
-def checked_until(db: Database) -> dict[int, date]:
+def checked_until(db: Database, cartoes: Iterable[Cartao]) -> dict[int, date]:
     """The last day of each cartão up to which the faturas that were compared follow each other, month by month, from the first of them."""
+    by_number = {each.id: each for each in cartoes}
     until: dict[int, date] = {}
     last: dict[int, str] = {}
     for row in db.rows(
-        "SELECT e.cartao_id, e.month, max(e.whole_until) AS until FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id"
+        "SELECT e.cartao_id, e.month, min(e.is_open) AS is_open, max(e.whole_until) AS until FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id"
         " WHERE e.cartao_id IS NOT NULL AND e.compared AND f.undone_at IS NULL GROUP BY e.cartao_id, e.month ORDER BY e.month"
     ):
         cartao, month = row["cartao_id"], row["month"]
-        if cartao in last and last[cartao] != months_after(month, -1):
+        if cartao not in by_number or (cartao in last and last[cartao] != months_after(month, -1)):
             continue
-        last[cartao], until[cartao] = month, row["until"]
+        # A closed one has all that was bought before the day it closed.
+        closed = by_number[cartao].closing(month) - timedelta(days=1)
+        last[cartao], until[cartao] = month, row["until"] if row["is_open"] else closed
     return until

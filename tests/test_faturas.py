@@ -314,6 +314,19 @@ async def test_the_open_one_and_then_the_closed_one_have_nothing_twice(casa, ana
     assert (now["total"], now["sent"]["open"]) == ("256,90", False)
 
 
+@pytest.mark.parametrize("late", ["first", "last"])
+async def test_an_open_one_that_is_sent_after_the_closing_does_not_take_the_place_of_the_closed_one(casa, ana, late):
+    """Nothing in the file says that it was open."""
+    cartao = await lua_azul(ana)
+    await go_to(casa, "2026-12-01")
+    casa.llm.settles = [lambda there: [is_new(m, name.title(), "Casa") for name, m in there.items()]] * 4
+    files = [the_fatura(LUNCH, last="20261113", total=45), the_fatura(LUNCH, SHOES, total=244.90)]
+    for n, one in enumerate(files if late == "first" else files[::-1]):
+        await checked(casa, ana, one, key=str(n))
+    now = (await fatura(ana, cartao, "2026-11"))["fatura"]
+    assert (now["total"], now["entries"], count(casa)) == ("244,90", 2, 2)
+
+
 async def lua(casa, phone, first: str, closed: str, apart: bool) -> None:
     if apart:
         await checked(casa, phone, first)
@@ -410,7 +423,7 @@ async def printed_fatura(casa, phone) -> dict:
     await made(phone, "Cartão Lua", 28, 5, conta=conta, digits=[HOLDER, {"digits": "5678", "use": "additional", "person": 2}])
     casa.llm.recognised = [{"is": "fatura", "bank": "Banco Lua"}]
     casa.llm.lines = [reads_a_fatura]
-    casa.llm.settles = [lambda there: [is_new(m, "Padaria Lua" if "PADARIA" in name else name.title(), "Casa") for name, m in there.items()]] * 3
+    casa.llm.settles = [lambda there: [is_new(m, "Padaria Lua" if "PADARIA" in name else name.title(), "Casa", **({"kind": "refund"} if m == 3 else {})) for name, m in there.items()]] * 3
     answer = await send(phone, PRINTED.encode(), key="p", name="fatura.txt")
     assert answer.status_code == 201, answer.text
     await casa.engine.idle()

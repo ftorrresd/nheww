@@ -3,11 +3,9 @@ invented. What comes after that is the same for all: test_faturas.py."""
 
 from __future__ import annotations
 
-from io import BytesIO
-
 import pytest
-from openpyxl import Workbook
 
+from tests.office import xlsx
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.test_cartoes import bought, cartoes, made
 from tests.test_conferencias import begin, item, page
@@ -27,19 +25,10 @@ def table(**said) -> dict:
 
 async def read(casa, phone, data: bytes, name: str, *columns: dict) -> dict:
     casa.llm.recognised, casa.llm.columns = [FATURA], list(columns)
-    answer = await send(phone, data, key=name, name=name)
+    answer = await send(phone, data, key="f", name=name)
     assert answer.status_code == 201, answer.text
     await casa.engine.idle()
     return await item(phone)
-
-
-def sheet(*rows: tuple) -> bytes:
-    book = Workbook()
-    for row in rows:
-        book.active.append(row)
-    out = BytesIO()
-    book.save(out)
-    return out.getvalue()
 
 
 # A purchase has no mark and what was paid has a minus; the other way round; and a column for each.
@@ -55,7 +44,7 @@ LAYOUTS = {
         table(day=1, texts=[2], amount=3, first_line=2, last_line=5),
     ),
     "sheet": (
-        sheet(("Data", "Estabelecimento", "Crédito", "Débito"), ("12/11/2026", "SABOR MINEIRO", None, 45.0), ("05/11/2026", "PAGAMENTO", 300.0, None), ("20/11/2026", "LOJA LUA", None, 199.9), ("21/11/2026", "ESTORNO LOJA LUA", 19.9, None)),
+        xlsx({"Fatura": [["Data", "Estabelecimento", "Crédito", "Débito"], ["12/11/2026", "SABOR MINEIRO", None, 45], ["05/11/2026", "PAGAMENTO", 300, None], ["20/11/2026", "LOJA LUA", None, 199.9], ["21/11/2026", "ESTORNO LOJA LUA", 19.9, None]]}),
         "fatura-2026-12-05.xlsx",
         table(day=1, texts=[2], money_in=3, money_out=4, first_line=2, last_line=5),
     ),
@@ -83,8 +72,8 @@ async def test_without_digits_and_with_two_cartoes_it_asks_which(casa, ana):
     data, name, columns = LAYOUTS["plain"]
     [file] = (await read(casa, ana, data, name, columns))["conferencia"]["readings"]
     assert (file["fatura"], file["asks"], [one["name"] for one in file["contas"]]) == (True, "cartao", ["Lua Azul", "Lua Verde"])
-    answer = await ana.post(f"/api/conferencias/files/{file['id']}/conta", json={"conta": azul["id"]})
-    assert answer.status_code == 200, answer.text
+    answer = await ana.post(f"/api/conferencias/files/{file['id']}/conta", json={"answer": azul["id"]})
+    assert answer.status_code == 204, answer.text
     [extrato] = (await item(ana))["conferencia"]["extratos"]
     assert extrato["conta"] == "Lua Azul"
 
@@ -103,7 +92,7 @@ async def test_one_of_digits_that_nobody_registered_waits_for_its_cartao_and_is_
 
 async def test_the_model_sees_no_more_of_a_card_than_its_last_digits(casa, ana):
     await lua_azul(ana)
-    rows = "Cartão;5555 4444 3333 1234;\nData;Onde;Valor\n12/11/2026;SABOR MINEIRO;45,00\n"
+    rows = "Cartão;5555 4444 3301 1234;\nData;Onde;Valor\n12/11/2026;SABOR MINEIRO;45,00\n"
     await read(casa, ana, rows.encode(), "fatura-2026-12-05.csv", table(day=1, texts=[2], amount=3, first_line=3, last_line=3))
     shown = str(casa.llm.__dict__)
     assert "1234" in shown and "4444" not in shown
@@ -115,7 +104,7 @@ async def test_a_sum_that_is_wrong_is_not_compared_until_somebody_says_so(casa, 
     columns = table(day=1, texts=[2], amount=3, first_line=2, last_line=2, stated=[{"what": "total", "line": 3, "value": "80,00"}, {"what": "previous", "line": 3, "value": "0,00"}])
     seen = await read(casa, ana, rows, "fatura-2026-12-05.csv", columns, columns, columns)
     [extrato] = seen["conferencia"]["extratos"]
-    assert (extrato["held"], extrato["off"], extrato["comes_to"], extrato["closing"]) == (True, "35,00", "45,00", "80,00")
+    assert (extrato["held"], extrato["off"], extrato["comes_to"], extrato["closing"]) == (True, "-35,00", "45,00", "80,00")
 
 
 # --- until when it was checked ---------------------------------------------------------------------------------------

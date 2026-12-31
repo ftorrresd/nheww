@@ -11,6 +11,7 @@ from datetime import timedelta
 
 import pytest
 
+from nheww.tables import csv_separator
 from tests.extratos import ofx
 from tests.helpers import say, told, use
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
@@ -459,3 +460,10 @@ async def test_the_file_is_the_receipt_of_each_lancamento_and_is_given_back_as_i
     assert (shown["id"], shown["what"], shown["name"]) == (file["id"], "Arquivo CSV", "compras.csv")
     answer = await ana.get(f"/api/files/{file['id']}")
     assert answer.content == BANK.encode() and answer.headers["content-type"].split(";")[0] == "text/csv"
+
+
+def test_a_page_with_the_commas_of_its_amounts_is_no_table():
+    """A line "3,00 DOLAR AMERICANO" is no heading of two columns."""
+    page = "Compras\n14/11 HOTEL SOL R$ 15,60\n*** 3,00 DOLAR AMERICANO\n21/11 LOJA LUA R$ 60,00\n15/11 IOF R$ 0,40\nTotal R$ 76,00\n"
+    assert csv_separator(page) is None
+    assert csv_separator("data,valor\n2026-11-12,45\n2026-11-13,12\n2026-11-14,33\n") == ","

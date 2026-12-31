@@ -171,9 +171,20 @@ def csv_separator(text: str) -> str | None:
         return None
     if told := _told_separator(text):
         return told
-    rows = {separator: _rows_in(text, separator) for separator in _SEPARATORS}
+    among = _SEPARATORS.replace(",", "") if _only_in_amounts(text) else _SEPARATORS
+    rows = {separator: _rows_in(text, separator) for separator in among}
     best = max(rows, key=lambda separator: rows[separator])
     return best if rows[best] else None
+
+
+# An amount, and not the end of a day with a cell after it: "2026-11-12,45".
+_AMOUNT = re.compile(r"(?<![\d/.-])-?\d{1,3}(\.?\d{3})*,\d\d(?!\d)")
+
+
+def _only_in_amounts(text: str) -> bool:
+    """Are the commas of most lines nothing but those of "R$ 208,90"? So a bank prints a page."""
+    lines = [line for line in text.splitlines() if "," in line]
+    return sum("," in _AMOUNT.sub("", line) for line in lines) * 2 < len(lines)
 
 
 def _told_separator(text: str) -> str | None:
