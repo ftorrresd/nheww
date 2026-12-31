@@ -504,6 +504,7 @@ export interface EntryCorrection {
   counterparty?: string;
   categories?: Array<string>;
   category?: string;
+  new_categories?: Array<string> | null;
   method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
   cartao?: number | null;
   conta?: number | null;
@@ -901,6 +902,7 @@ export interface NewEntry {
   counterparty: string;
   categories?: Array<string>;
   category?: string;
+  new_categories?: Array<string> | null;
   method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
   cartao?: number | null;
   conta?: number | null;

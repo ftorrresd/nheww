@@ -9,6 +9,9 @@ from __future__ import annotations
 import pytest
 from playwright.async_api import expect
 
+from nheww.categories import remove
+from nheww.models import Device
+from tests.helpers import ANA
 from tests.test_browser import (  # noqa: F401
     COMPUTER,
     PHONE,
@@ -63,6 +66,30 @@ async def test_with_a_finger_several_are_chosen_and_the_line_has_them_all(casa, 
     await expect(line(page, "Sabor Mineiro").locator(".meta")).to_contain_text("Restaurantes, Lazer")
     [made] = await casa.store.find_transactions(text="Sabor Mineiro")
     assert made["categories"] == TRIP
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_one_that_was_removed_meanwhile_is_said_and_another_is_chosen(casa, new_page, screen, scheme):
+    number = await recorded(casa)
+    lazer = casa.store.add_category("Lazer")
+    page = await new_page(**screen, color_scheme=scheme)
+    await enter(page)
+    form = await edit(page)
+    await button(form, "Outras categorias").click()
+    await filing(form).get_by_role("button", name="Lazer").click()
+    remove(casa.store, lazer, Device(1, ANA, "Chrome no Android", casa.now, casa.now))
+    await save(form).click()
+    await expect(form.get_by_text("A categoria Lazer não existe mais. Escolha outra.")).to_be_visible()
+    if SHOTS:
+        await page.screenshot(path=f"{SHOTS}/categoria-removida-{'phone' if screen is PHONE else 'computer'}-{scheme}.png")
+    await filing(form).get_by_role("button", name="Lazer").click()
+    await button(form, "Nova categoria…").click()
+    await form.get_by_label("Nome da nova categoria").fill("Viagem")
+    await save(form).click()
+    await expect(form).to_have_count(0)
+    assert (await casa.store.get_transaction(number))["categories"] == ["Restaurantes", "Viagem"]
+    assert casa.store.find_category("Lazer") is None
 
 
 async def test_with_the_keyboard_and_a_new_one_beside_the_others(casa, new_page):

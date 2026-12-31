@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from .. import filing
+from ..store import Store
 from ..text import normalize
 from .wire import EntryCorrection, FixoGiven, NewEntry, Unfit
 
@@ -40,6 +41,17 @@ def wrong(
     if all(normalize(one) for one in names) and (names or kind not in filing.IN_CATEGORIES):
         return None
     return unfit(sent, "Escolha uma categoria.")
+
+
+def gone(store: Store, sent: EntryCorrection | NewEntry, names: Sequence[str]) -> Unfit | None:
+    """Was one of them removed while the form was open? Saving would bring it back. One that was merged leads to the other."""
+    if sent.new_categories is None:
+        return None
+    new = set(map(normalize, sent.new_categories))
+    for one in names:
+        if normalize(one) not in new and store.find_category(one) is None:
+            return unfit(sent, f"A categoria {one} não existe mais. Escolha outra.")
+    return None
 
 
 def refused(sent: EntryCorrection | FixoGiven, what: str) -> Unfit:

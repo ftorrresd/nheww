@@ -41,6 +41,10 @@ const UNKNOWN = "unknown";
 const linesOf = (names: string[]) => names.join("\n");
 const namesIn = (text: string) => text.split("\n").filter((name) => name.trim());
 
+/** The ones that a person wrote here. Any other that is not on the list any more was removed while the form was open. */
+const newOnes = (names: string[], offer: Choices, begun: EntryDetail) =>
+  names.filter((name) => !offer.categories.includes(name) && !begun.entry.categories.includes(name));
+
 const values = (detail: EntryDetail): Values => ({
   kind: detail.entry.kind,
   amount: detail.entry.amount,
@@ -427,7 +431,8 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
     setWrong(undefined);
     try {
       const sent = correction(base.entry.revision, value, changed);
-      await correct(base.entry.number, { ...sent, whole });
+      const its = sent.categories && { new_categories: newOnes(sent.categories, offer, begun) };
+      await correct(base.entry.number, { ...sent, ...its, whole });
       onDone();
     } catch (problem) {
       const latest = now(problem);
@@ -462,6 +467,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       key,
       kind,
       categories: namesIn(categories),
+      new_categories: newOnes(namesIn(categories), offer, begun),
       method: method as NewEntry["method"],
       ...(hasCartao && { cartao: sentCartao(cartao) }),
       // Not sent, nobody said: nheww fills in the one that is shown.

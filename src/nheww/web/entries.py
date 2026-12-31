@@ -270,7 +270,8 @@ def routes(store: Store) -> list[Route]:
         before = await detail(number, whole)
         fields = {
             name: getattr(sent, name)
-            for name in sent.model_fields_set - {"revision", "whole", "categories", "category"}
+            for name in sent.model_fields_set
+            - {"revision", "whole", "categories", "category", "new_categories"}
         }
         try:
             categories = filed.chosen(sent, before.entry.categories)
@@ -283,6 +284,10 @@ def routes(store: Store) -> list[Route]:
         if wrong := wrong_in(fields) or filed.wrong(sent, kind, its):
             return answer(wrong, 422)
         if categories is not None:
+            if gone := filed.gone(store, sent, categories):
+                if sent.revision != before.entry.revision:
+                    return await outdated(number, whole)
+                return answer(gone, 422)
             fields["categories"] = categories
         if "amount" in fields:
             fields["amount"] = parse_amount(fields["amount"])
@@ -400,6 +405,8 @@ def routes(store: Store) -> list[Route]:
                 if number is None:
                     raise HTTPException(404, GONE)
                 return await added(number, whole, new=False)
+            if gone := filed.gone(store, sent, named):
+                return answer(gone, 422)
             found = expected(sent, named, amount, day, me) if parcelas is None else Match()
             if found.perhaps:
                 today = store.db.today()

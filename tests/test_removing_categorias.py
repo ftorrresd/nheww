@@ -13,8 +13,9 @@ from nheww.models import Device
 from tests.helpers import ANA, excluded, say, use
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.phones import write
+from tests.test_adding import sent
 from tests.test_categories import NONE, entry, items, listed, merge, names, number, tell
-from tests.test_entries import opened
+from tests.test_entries import corrected, opened
 from tests.test_fixos import RENT, make
 from tests.test_fixos import listed as fixos_listed
 
@@ -220,3 +221,39 @@ async def test_a_stop_at_any_point_leaves_all_of_it_or_none(casa, ana):
         assert "\n".join(casa.db.conn.iterdump()) == whole
     assert stop > 20 and "Delivery" not in await names(ana)
     assert await its(ana, 1) == ["Restaurantes"] and await its(ana, 2) == ["Casa"]
+
+
+# --- a form that was open meanwhile ------------------------------------------------------------------------
+
+LOST = {"field": "categories", "error": "A categoria Delivery não existe mais. Escolha outra."}
+
+
+async def test_a_form_that_was_open_does_not_bring_it_back(casa, ana, bruno):
+    lunch = await filed(casa, "Restaurantes", "Delivery")
+    assert (await remove(bruno, "Delivery")).status_code == 200
+    now = (await opened(ana, lunch))["entry"]
+    for answer in (
+        await corrected(ana, now, categories=["Restaurantes", "Delivery"], new_categories=[]),
+        await corrected(ana, now, categories=["Delivery", "Viagem"], new_categories=["Viagem"]),
+        await sent(ana, categories=["Delivery"], new_categories=[]),
+    ):
+        assert (answer.status_code, answer.json()) == (422, LOST)
+    assert "Delivery" not in await names(ana) and "Viagem" not in await names(ana)
+    assert await its(ana, lunch) == ["Restaurantes"]
+
+
+async def test_one_that_a_person_wrote_in_the_form_is_new_whatever_was_there_before(casa, ana, bruno):
+    lunch = await filed(casa, "Restaurantes", "Delivery")
+    assert (await remove(bruno, "Delivery")).status_code == 200
+    now = (await opened(ana, lunch))["entry"]
+    assert (await corrected(ana, now, categories=["Restaurantes", "delivery"], new_categories=["delivery"])).status_code == 200
+    assert (await sent(ana, amount="12", categories=["Viagem"], new_categories=["Viagem"])).status_code == 201
+    assert await its(ana, lunch) == ["Restaurantes", "delivery"] and "Viagem" in await names(ana)
+
+
+async def test_in_a_form_that_was_open_a_merged_one_is_the_one_it_went_to(casa, ana, bruno):
+    lunch = await filed(casa, "Casa")
+    assert (await merge(bruno, "Delivery", "Restaurantes")).status_code == 200
+    now = (await opened(ana, lunch))["entry"]
+    assert (await corrected(ana, now, categories=["Delivery", "Restaurantes"], new_categories=[])).status_code == 200
+    assert await its(ana, lunch) == ["Restaurantes"] and "Delivery" not in await names(ana)

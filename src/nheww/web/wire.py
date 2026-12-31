@@ -334,6 +334,9 @@ class EntryCorrection(Wire):
     ] = ""
     categories: CategoryNames = []
     category: CategoryName = ""  # what an app of before #93 sends, which knows one: filed.py
+    # Of `categories`, the ones that are not on the list as the form had it: a person wrote them, and they are
+    # created. Any other that is not there was removed meanwhile. None: an app of before, which does not tell.
+    new_categories: CategoryNames | None = None
     method: Method = "unknown"
     cartao: CartaoId | None = None  # None: another one, that is not registered
     conta: ContaId | None = None  # None: not known
@@ -371,6 +374,7 @@ class NewEntry(Wire):
     ]
     categories: CategoryNames = []
     category: CategoryName = ""  # as in EntryCorrection
+    new_categories: CategoryNames | None = None  # as in EntryCorrection
     method: Method
     # The credit card it was paid with, or whose fatura a transfer paid. None: one that is not registered.
     # Not sent: nobody said, which is the only one there is.

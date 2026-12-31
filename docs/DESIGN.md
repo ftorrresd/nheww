@@ -2623,6 +2623,8 @@ The person reads both, the request (`POST /api/categories/{id}/remove`) carries 
 - *The history* says the new name only of the entries that went there. That of the others goes on saying what they had.
 - *Undoing a conferência* gives back what is left of the categories an entry had. A gasto that a conferência made a transferência interna
   has none now, and would be a gasto again: so it is counted among those that need another.
+- *A form that was open* does not bring it back: it says which categorias a person wrote there (`new_categories`), and any other that is
+  not on the list is refused (`filed.gone`). One that was merged leads to the other.
 - *An app of before* removes only what nothing has (`DELETE`), and merges the rest into one, as it always did.
 
 **Old names** go on leading somewhere (`former_categories`): a memory note, or a person, may still say
