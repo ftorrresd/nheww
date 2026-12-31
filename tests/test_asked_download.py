@@ -73,7 +73,7 @@ async def test_with_two_categorias_it_is_what_is_in_both_and_follows_a_merge(cas
     await a_month(casa)
     trip, meals = (await casa.store.resolve_category("Viagem"))[0], casa.store.find_category("Restaurantes")["id"]
     await casa.store.update_transaction(await entry(casa, "100"), {"category_ids": [meals, trip]})
-    assert (await ask(casa, ana, categories=["restaurantes", "Viagem"]))["entries"] == 1
+    assert (await ask(casa, ana, categories=["restaurantes", "Viagem", "Restaurantes"]))["entries"] == 1
     [one] = await shown(ana)
     assert one["text"].splitlines()[1] == "Filtros: categorias Restaurantes e Viagem ao mesmo tempo."
     assert one["download"]["categories"] == [str(meals), str(trip)]

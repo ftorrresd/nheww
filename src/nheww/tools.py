@@ -2539,7 +2539,7 @@ class Toolbox:
     async def _offer_download(self, a: OfferDownload) -> dict:
         today = self.run.written_at.date()
         try:
-            names = self._listed(a.categories)
+            names = list(dict.fromkeys(self._listed(a.categories)))
         except StoreError as exc:
             raise StoreError(
                 f"{exc} Say that there is none, and put no other in its place."
