@@ -129,7 +129,7 @@ free. Committed is what the fixos will ask for, the parcelas, and anything else 
 "cerca de". This month shows what happened and, apart from it, what is still expected until its end. Tap a figure
 to see what it is made of. The faturas of your cartões are never added to it, because their purchases already are.
 
-**The menu.** On a computer it is always at the left: Conversa, Painel, Lançamentos, then the cotas, metas, fixos, categorias, and contas e cartões, and
+**The menu.** On a computer it is always at the left: Conversa, Painel, Lançamentos, then the cotas, metas, fixos, categorias, contas e cartões, and relatórios, and
 your account. On a phone the first three are at the foot of the screen, and "Mais" has the others. The conversa stays where you left it. Without internet it shows the last figures seen and when they are from.
 
 **Light and dark.** nheww follows the setting of the device. "Claro" and "Escuro", in the menu on a
@@ -256,6 +256,13 @@ nheww of the payment instead, or send the receipt, it knows that it was that one
 nobody confirms, and no extrato shows, stays there as late, and nheww does not insist. The Painel shows the fixos of each month, those to come
 included. An expense is notified the day before, at 10:00. A change, or the end of a fixo, counts from the month
 you choose, and leaves the months before and every lançamento as they are.
+
+**Relatórios.** What you want to hear again and again, nheww tells by itself in the conversa. "Relatórios", in the menu, has them: with "Novo
+relatório" you write what you want to know in your own words ("Quanto gastamos ontem, por categoria"), and choose every day, week or month, and the
+hour. It is about the day before, the week from Sunday to Saturday that ended, or the month before, unless your text says otherwise ("este mês até
+agora"). It comes for all of you, with one notification, also when there is nothing to tell, and you can reply to it to ask more. "Testar agora"
+shows you what it would say, and nobody else. Any of you can change, pause or remove one, and at most 10 can be on. A relatório only
+tells: it never records or changes anything. If nheww was off or without credits at the hour, it comes later on the same day, or not at all.
 
 **Contas.** "Contas e cartões", in the menu, has the accounts you have at banks, each with the credit cards it pays. Register
 one with "Nova conta": a name, the bank, the type and whose it is, one of you or both. The agência, the number and
@@ -542,6 +549,7 @@ These are all the rules. "Sua conta" in the app has them in Portuguese.
 | Contas and cartões | Forever, with their numbers, also after somebody removes one: lançamentos go on naming it |
 | Movimentos of an extrato that was compared | Forever, also when the conferência was undone: day, amount and the words of the bank, where a CPF and the number of a conta are not whole. The file goes after 6 months, like the others |
 | Messages | Forever, until whoever wrote one deletes it |
+| Relatórios | The name and the text until somebody removes the relatório. What it said is a message like the others, and stays. A try is not kept |
 | Pictures and documents | 6 months from the day they were sent, also as the receipt of a lançamento. Sooner if their message is deleted, or, for a receipt, when its lançamento is erased for good |
 | What nheww read in a file | Stays with the message, so the search still finds it, until the message is deleted or the lançamento is erased |
 | Audio | Until it is transcribed. Its words are the text of the message |
@@ -702,7 +710,7 @@ message is first read by a small call that decides whether it is for nheww, some
 US$0.00014; a message people write to each other costs that and no more. It is not a run. A document of
 more than 50 lines or 6,000 characters (24,000 of an XML or a JSON) costs one more run for every 50 lines or so, a CSV or a
 spreadsheet of any length at least one, and a receipt photo or a voice note
-one more call, to read or hear it; so does each scanned page of a PDF, up to 10 in one file. The notices call no model; neither does the history of who was
+one more call, to read or hear it; so does each scanned page of a PDF, up to 10 in one file. Each relatório is a run whenever it comes, and so is each "Testar agora". The notices call no model; neither does the history of who was
 paid, which is a database query. `NHEWW_DAILY_RUN_LIMIT` (default 300) is the most runs in one day,
 everyone's together; past it nheww says that the daily limit was reached and answers again the
 next day. To see real usage:
@@ -815,12 +823,13 @@ src/nheww/
   paying.py      the payment of a fatura        refunding.py  which purchase an estorno is of
   inparcelas.py  the parcelas on a fatura, and the ones that did not come
   cardfile.py, cardwords.py   how banks write a fatura
+  relatorios.py  what is told every day, week or month, and when     telling.py  what each one says
   metas.py       what the casa saves for, and the money put into it and taken out
   exclusion.py   what a person excludes, and what is erased 30 days later
   keeping.py     how long pictures and documents are kept
   deletion.py    a message its writer deletes for everyone     reactions.py  reactions to messages
   credits.py     the warning before the model's credits run out
-  scheduler.py   expiry, credit retries, reminders
+  scheduler.py   expiry, credit retries, reminders, relatórios
   text.py        amounts, days and entries in words             models.py  what goes between the parts
   migrations/    the database schema, and each change to it since
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
@@ -838,7 +847,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/finder.ts, finding.tsx   the search of the conversa
   src/form.tsx   what the forms of the Painel share
   src/account.tsx  "Sua conta": logging out, password, devices, what nheww remembers
-  src/painel-page.tsx the Painel (its data: painel.ts), with ahead.tsx, cotas.tsx, fixos.tsx, metas.tsx, contas.tsx, cartoes.tsx and categories.tsx
+  src/painel-page.tsx the Painel (its data: painel.ts), with ahead.tsx, cotas.tsx, fixos.tsx, metas.tsx, contas.tsx, cartoes.tsx, categories.tsx and relatorios.tsx
   src/early.ts   what cannot wait for the app: light or dark, and who is logged in
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one

@@ -21,6 +21,7 @@ of a file that they sent through an atalho (below).
   Painel show what is late. That one is for everyone too;
 - twice for each conferência, however it goes on and off: that it has questions, and that it is over. Those two are for everyone, whoever
   did it. The question of the next morning counts one that still asks as one thing;
+- once for each relatório that comes (relatorios.py), with its name and how it begins. That one is for everyone too;
 - the same of a fatura with something to pay (cartoes.py), unless somebody said that it was paid.
 
 That the model's credits are running low or ran out is told to everyone too (credits.py), and that a cota
@@ -74,6 +75,7 @@ from .models import Device
 from .previstos import Previsto, amount_said
 from .push import ServerKey, Unreachable, check, encrypt, new_key, reader
 from .questions import grouped
+from .relatorios import Relatorios
 from .showing import Showing
 from .store import Store
 from .text import amount_shown, day_in_words, fmt_cents, in_one_line, shortened
@@ -163,6 +165,7 @@ class Notifications:
         self._ended = False
         self._cotas = Cotas(store)
         self._cartoes = Cartoes(store)
+        self._relatorios = Relatorios(store)
         # The ledger and the day at the last look at the cotas: with the same two they are as they were.
         self._weighed: tuple[int, date] | None = None
 
@@ -391,6 +394,7 @@ class Notifications:
                 self._db.run("UPDATE reactions SET notified = 1 WHERE id = ?1", row["id"])
                 reactions.append(row)
             asks = self._take_conferencias()
+            relatorios = self._relatorios.take_told()
             # What a month begins with, such as its parcelas, is not told in the night.
             crossed, morning = [], _first_morning(now.astimezone(self._db.tz))
             if now < morning:
@@ -430,6 +434,11 @@ class Notifications:
         for notice in asks:
             if now - notice.at < KEPT:
                 self.send(notice)
+        for one in relatorios:
+            name, _, text = one["text"].partition("\n")
+            body = shortened(f"{in_one_line(name)}: {in_one_line(text)}", LONGEST)
+            if now - one["at"] < KEPT:
+                self.send(Notice("nheww", body, one["at"], one["place"]))
         for cota, at in crossed:
             self.send(_of_cota(cota, at, now))
         return max(0.1, (due - now).total_seconds())

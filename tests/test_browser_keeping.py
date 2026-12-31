@@ -117,7 +117,7 @@ async def test_what_is_kept_is_said_and_accessible(casa, sent, new_page, screen,
 
     await go(page, "Sua conta")
     rules = page.get_by_role("list", name="O que fica guardado")
-    await expect(rules.get_by_role("listitem")).to_have_count(7)
+    await expect(rules.get_by_role("listitem")).to_have_count(8)
     await expect(rules).to_contain_text("Continuam guardados mesmo depois de removidos")
     await expect(rules).to_contain_text("Ficam por 6 meses a partir do dia do envio")
     await accessible(page, "Sua conta", screen, scheme)

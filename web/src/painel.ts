@@ -1,8 +1,8 @@
 // The figures of the Painel as this device has them. The program works all of them out (money.py);
 // here they are asked for again when the live feed says that the ledger changed or the day did.
 // It lives as long as the conversa, so that both know the same, whichever is on the screen.
-import { behind, cartoes, categories, contas, cotas, entryDetail, fixos, metas, painel, Refused, search } from "./api";
-import type { Behind, Cartoes, Categories, Contas, Cotas, Entry, Fixos, Fresh, Metas, Painel } from "./api-types";
+import { behind, cartoes, categories, contas, cotas, entryDetail, fixos, metas, painel, Refused, relatorios, search } from "./api";
+import type { Behind, Cartoes, Categories, Contas, Cotas, Entry, Fixos, Fresh, Metas, Painel, Relatorios } from "./api-types";
 import { type FaturaList, faturaAt, inFatura } from "./cartoes";
 import type { Chat } from "./chat";
 import { conferenciaAt, type ConferenciaList, inConferencia } from "./conferencias";
@@ -17,6 +17,8 @@ const MORE = 4;
 export const CATEGORIES = "categorias";
 /** And for the one of fixos. */
 export const FIXOS = "fixos";
+/** And for the one of relatórios. */
+export const RELATORIOS = "relatorios";
 /** An amount without its sign: one that is less than nothing is said in words. */
 export const positive = (amount: string) => amount.replace("-", "");
 /** Of a spending: did more come back in estornos than was spent? */
@@ -113,6 +115,7 @@ export class Panel {
   cota: number | null = null;
   said = "";
   readonly fixos: Current<Fixos>;
+  readonly relatorios: Current<Relatorios>;
   /** For the forms of a conta and of a cartão, while one is open, and what was just done to one. */
   readonly contas: Current<Contas>;
   readonly cartoes: Current<Cartoes>;
@@ -125,7 +128,7 @@ export class Panel {
   /** When what is shown was up to date, by this device's clock. */
   at = 0;
   /** The page one is at: "" is the figures, whatever their period, and otherwise the list of one,
-   * or the one of categorias or of fixos. */
+   * or the one of categorias, of fixos or of relatórios. */
   of = "";
   /** How far down the person was, by page. */
   readonly scrolls = new Map<string, number>();
@@ -178,10 +181,11 @@ export class Panel {
     this.categories = new Current(chat, categories, changed);
     this.cotas = new Current(chat, cotas, changed);
     this.fixos = new Current(chat, fixos, changed);
+    this.relatorios = new Current(chat, relatorios, changed);
     this.contas = new Current(chat, contas, changed);
     this.cartoes = new Current(chat, cartoes, changed);
     this.metas = new Current(chat, metas, changed);
-    this.sources = [this.figures, this.list, this.categories, this.cotas, this.fixos, this.contas, this.cartoes, this.metas];
+    this.sources = [this.figures, this.list, this.categories, this.cotas, this.fixos, this.relatorios, this.contas, this.cartoes, this.metas];
     if (kept.painel) {
       this.figures.seen = kept.painel.answer;
       this.figures.answers = kept.painel.period;
@@ -259,6 +263,7 @@ export class Panel {
     else if (!of || this.figures.seen?.period.text !== period) this.figures.want(period);
     this.categories.want(of === CATEGORIES || all ? CATEGORIES : null);
     this.fixos.want(of === FIXOS ? of : null);
+    this.relatorios.want(of === RELATORIOS ? of : null);
     this.list.want(
       of && !isPart(of)
         ? `${period}/${of}/${this.sizes.get(place) ?? FIRST}?${query}`

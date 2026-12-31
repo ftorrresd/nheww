@@ -49,6 +49,7 @@ from tests.examples.example import (
     spreadsheet,
     transfer,
 )
+from tests.examples.relatorios import RELATORIOS
 from tests.made_by_programs import nota
 
 # The casa starts with the list of migrations/0001_schema.sql, and has besides whatever its ledger uses.
@@ -1215,5 +1216,5 @@ TALK = [
 
 EXAMPLES: list[Example | Played] = [
     *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *METAS, *CANNOT, *OTHER,
-    *WHOSE_WORDS, *TALK, *CONFERENCIAS,
+    *WHOSE_WORDS, *TALK, *CONFERENCIAS, *RELATORIOS,
 ]

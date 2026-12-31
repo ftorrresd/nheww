@@ -26,6 +26,8 @@ Every message takes the same path, and the order is fixed by the program:
   given up, and whoever sent it is told.
 - Every entry a run saved is shown in the conversa, as a reference to the ledger, whatever the
   model wrote. That is also how the others learn of it.
+- What people asked to be told every day, week or month (relatorios.py) comes by itself, once for each
+  time it is due, from a run that can only read.
 - When the model has no credits every line stops where it is, the conversa says so once, and one
   event is tried again from time to time until the model answers. People go on writing meanwhile.
 
@@ -114,9 +116,11 @@ from .recognising import (
 )
 from .reconciling import Answered, NotOffered, Reconciling
 from .reconciling import Settled as AnsweredBefore
+from .relatorios import MOST_TRIES, Due, Relatorio, Relatorios, When, period
 from .router import TALK, Router
 from .settling import Answer, Part, Settled, settle
 from .store import Queued, Store, TooLate
+from .telling import Asked, tell
 from .text import METHOD_NAMES, fmt_money, to_html
 from .tools import RunState, Toolbox, entry_change, entry_numbers
 
@@ -157,6 +161,8 @@ MSG_NO_MODEL = (
     "⚠️ Não consigo ler nem responder: falta a chave do DeepSeek no servidor. "
     "Vocês podem continuar conversando."
 )
+MSG_NOT_TOLD = "❌ Não consegui fazer o relatório <b>{}</b>."
+MSG_NOT_TOLD_LIMIT = "⚠️ O relatório <b>{}</b> não saiu: já cheguei ao meu limite de hoje."
 MSG_DOCUMENT_READ = "✅ Terminei de ler {the}."
 MSG_ABROAD = "⚠️ {} está em outra moeda, e só confiro os que estão em reais."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
@@ -401,6 +407,9 @@ class Engine:
         # When a conferência may ask the model again after it did not answer. None: now.
         self.think_at: datetime | None = None
         self._failed = 0  # how often in a row it did not
+        self.relatorios = Relatorios(store)
+        self._telling: asyncio.Task | None = None
+        self._tell_again = False
         # What was told may be what a conferência misses.
         store.db.on_ledger.append(self.compare)
         # One lock per person: a person's events are worked one at a time, in order, while
@@ -707,6 +716,93 @@ class Engine:
             else:
                 self._look_when()  # one that waited for this may begin by itself
 
+    def tell(self) -> None:
+        """Have the relatórios that are due told, apart from the messages."""
+        self._tell_again = True
+        if self._telling is None and not self._stopping:
+            self._telling = task = asyncio.create_task(self._tell())
+            self._attending.add(task)
+            task.add_done_callback(self._attending.discard)
+
+    async def _tell(self) -> None:
+        """Never raises. One after the other: which are due is decided at once, so that one of 23:59 still comes when the one
+        before it took a while."""
+        try:
+            while self._tell_again and not self._stopping:
+                self._tell_again = False
+                if not self.available or await self.held():
+                    return  # _release takes it up again
+                for due in self.relatorios.due():
+                    if self._stopping:
+                        return
+                    await self._tell_one(due)
+        except OutOfCredits:
+            await self._hold()
+        except Exception:
+            log.exception("a relatório stopped on an unexpected error")
+        finally:
+            self._telling = None
+            if self._tell_again:
+                self.tell()
+
+    async def _tell_one(self, due: Due) -> None:
+        """It comes once: what it says is written together with that it came. Whoever pauses, changes or removes it until then is
+        obeyed. Raises OutOfCredits."""
+        tries = due.tries
+        while (one := self.relatorios.still(due)) is not None:
+            if tries >= MOST_TRIES:  # the last one may have ended nheww
+                await self._not_told(due, one, MSG_NOT_TOLD)
+                return
+            if await self.over_the_limit():
+                await self._not_told(due, one, MSG_NOT_TOLD_LIMIT)
+                return
+            self.relatorios.begin(due)
+            tries += 1
+            writer = await self.store.person(one.writer)
+            assert writer is not None  # noqa: S101 - nobody is ever deleted
+            at = due.at.astimezone(self.settings.tz)
+            about = period(one.when.every, at.date())
+            asked = Asked(one.asks, one.when.every, about, writer, at)
+            try:
+                text = await tell(self.store, self.settings, self.llm, asked)
+            except (OutOfCredits, asyncio.CancelledError):
+                self.relatorios.begin(due, -1)
+                raise
+            except Exception as exc:
+                log.warning("a relatório could not be made: %s", type(exc).__name__)
+                until = self.store.db.clock() + timedelta(minutes=THINK_AGAIN[tries - 1])
+                if tries < MOST_TRIES and until.astimezone(self.settings.tz).date() == at.date():
+                    self.relatorios.put_off(due, until)
+                    self.on_wait()
+                    return
+                tries = MOST_TRIES
+                continue
+            with self.store.db.transaction():
+                now = self.relatorios.still(due)
+                if now is not None and now.revision == one.revision:
+                    # A thread, for a reply to it to be about it.
+                    thread_id = await self.store.create_thread(one.creator)
+                    await self.store.clear_thread(thread_id)
+                    said = f"<b>{html.escape(one.name, quote=False)}</b>\n{text}"
+                    place = await self.conversa.say(said, thread_id=thread_id)
+                    self.relatorios.told(one, place, about)
+                    self.relatorios.done(due)
+                    return
+            tries = 0  # another one than it was
+
+    async def _not_told(self, due: Due, one: Relatorio, message: str) -> None:
+        with self.store.db.transaction():
+            await self.conversa.say(message.format(html.escape(one.name, quote=False)))
+            self.relatorios.done(due)
+
+    async def try_relatorio(self, asks: str, when: When, person: User) -> str:
+        """What it would say if it came now, for whoever wrote it alone. Raises OutOfCredits, telling.NothingSaid, and whatever the
+        model's client raises."""
+        now = self.store.db.clock().astimezone(self.settings.tz)
+        about = period(when.every, now.date())
+        asked = Asked(asks, when.every, about, person, now, trying=True)
+        return await tell(self.store, self.settings, self.llm, asked)
+
     async def _asked[T](
         self, name: str, attachment: int, call: Callable[[Spent], Awaitable[T]]
     ) -> T:
@@ -981,6 +1077,7 @@ class Engine:
         await self._say(MSG_CREDITS_BACK)
         self.compare()
         self.read()
+        self.tell()
         task = asyncio.create_task(self._work_lines())
         self._background.add(task)
         task.add_done_callback(self._background.discard)
@@ -1681,6 +1778,7 @@ class Engine:
                     "entries": await self.store.thread_entries(thread["id"]),
                 }
             )
+        hints = [*hints, *self.relatorios.behind(thread["id"] for thread in threads)]
         # What else was said just before, most of which nheww stayed out of: "foi 45" may be the
         # answer to what the other person asked.
         talk = []

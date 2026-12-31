@@ -760,7 +760,7 @@ form.dates .error {
   flex-basis: min(14.5rem, 100%); /* "Transferências internas" is whole */
 }
 
-/* The lists of categorias and of fixos */
+/* The lists of categorias, of fixos and of relatórios */
 .kept-list {
   margin-top: 18px;
   border: 1px solid var(--line);
@@ -774,18 +774,42 @@ form.dates .error {
   white-space: normal; /* after "cerca de" */
   text-align: right;
 }
-.kept-list .note:last-child:not(:nth-child(3)) {
+.kept-list :is(.under, .note:last-child:not(:nth-child(3))) {
   flex: 0 0 calc(100% - 52px);
   margin-left: 52px;
 }
 @media (max-width: 620px) {
-  .kept-list .note:last-child:not(:nth-child(3)) {
+  .kept-list :is(.under, .note:last-child:not(:nth-child(3))) {
     flex-basis: calc(100% - 46px);
     margin-left: 46px;
   }
 }
 .painel > :is(.main, .quiet) {
   margin-top: 16px;
+}
+.painel > .none {
+  margin-top: 18px;
+}
+/* A relatório that is tried: what came is as in the conversa */
+.trying {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+.trying > [role="status"] {
+  width: 100%;
+  min-width: 0;
+}
+.trying .came {
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel);
+  padding: 12px 14px;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+.trying .came .text > :last-child {
+  margin-bottom: 0;
 }
 
 /* --- Searching the conversa (finding.tsx) -------------------------------------------------------------- */

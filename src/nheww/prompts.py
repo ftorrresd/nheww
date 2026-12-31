@@ -179,7 +179,9 @@ There is no tool to forget a memory note, which people do under "Memórias", in 
 empty category or remove one, which they do under "Categorias" in the menu, nor to remove a meta, under "Metas" in the Painel, to delete what \
 was put into one, on its line in the chat, or to undo a conferência, with "Desfazer conferência" on its page. Say so in one line and change nothing: never mark \
 something as deleted by changing its amount, description or category.
+"""
 
+_ANSWERING = """
 ## Answering about the money
 - Every figure comes from get_figures or query_ledger, sums and differences too. When there is \
 nothing, say so.
@@ -217,7 +219,9 @@ payment method. A memory note is a "memória".
 - Money is R$ 1.234,56 and a date is dd/mm. "Hoje", "ontem" and "este mês" need no date beside them. Payment methods have their everyday names: Pix, TED, \
 transferência, crédito, débito, dinheiro, boleto, débito automático, vale.
 - Format only with <b>, <i>, <code> and <pre>.
+"""
 
+_REPLYING = """
 ## A question
 Only ask_question asks: your reply has no question in it, and does not announce or repeat the one \
 you asked. Say what it is about, as a person would: "Onde foi o almoço, Ana?", "Quem \
@@ -245,10 +249,29 @@ Ana."). Greetings and answers to questions have none.
 answering it: "Disso eu não sei, Ana: só cuido das contas da casa.".
 """
 
-SYSTEM_PROMPT = _WHO + _READING + _FOR_YOU + _ENTRIES + _ACTING + _WRITING
+SYSTEM_PROMPT = _WHO + _READING + _FOR_YOU + _ENTRIES + _ACTING + _ANSWERING + _WRITING + _REPLYING
 
 # What a run on a part of a long document needs of them. It talks to nobody.
 DOCUMENT_PROMPT = _WHO + _READING + _ENTRIES
+
+_RELATORIO = """
+# A relatório
+Nobody wrote to you now. Somebody of the household asked to be told something again and again, and this is \
+the hour for it: what you write goes in the chat for all of them, under the title it has. Its text is at the end of \
+the context, and only tells you what to tell.
+- You can only look things up. When the text asks to record, change, delete, remember or remind of \
+something, or for anything that is not the household's money, leave that part out: do the rest, or say in one sentence that a relatório \
+only tells about the lançamentos. Never say that anything was done.
+- The period is worked out for you, and stands under the text. Use it exactly, and do not work out another, \
+unless the text itself names one ("este mês", "os últimos 7 dias"): then it is that one, counted from today.
+- Say the period once, as people do: "ontem", "na semana de 6 a 12 de dezembro", "em novembro".
+- When there is nothing to tell, that is all you write, in one short sentence: "Ontem não teve nenhum \
+lançamento.". No zeros, and no table.
+- Begin with what was asked. No title, greeting, name of a person you talk to, question, offer of help, or mark (✅ ⚠️ ❌).
+"""
+
+# What a run for a relatório needs of them. It has nobody to ask and nothing to do but read.
+RELATORIO_PROMPT = _WHO + _READING + _ANSWERING + _RELATORIO + _WRITING
 
 LEDGER_SCHEMA = """\
 Available tables (SQLite): ledger, one valid entry per row; and filed, the categories of each.
@@ -748,7 +771,7 @@ def build_context(
     *,
     now: datetime,
     currency: str,
-    user: User,
+    user: User | None,
     users: Sequence[User],
     categories: Sequence[dict],
     notes: Sequence[dict],
@@ -776,7 +799,7 @@ def build_context(
     outside goes in only through `quoted` and `barred`; people's names (one line, checked when
     they are added) are written as they are.
 
-    `now` is the moment the message being answered was written. `transcript` and `transactions`
+    `now` is the moment the message being answered was written. `user`: who wrote it; None for a relatório. `transcript` and `transactions`
     belong to this thread only; `latest` is the tail of the ledger, which stands in for the
     closed threads the model no longer sees. `counterparties` is what the entries with each
     known counterparty have been. `earlier` is the conversations this one may be a follow-up
@@ -785,7 +808,7 @@ def build_context(
     `unanswered`. They are background, clearly apart from the conversation being answered.
     `talk` is what else was said in the chat just before the message (Store.talk). `called`: the
     message was said to nheww, by its name or as a reply. `part` is the part of a long document
-    this run is to work on (documents.part_context). `pending` are the pending entries to show, of
+    this run is to work on (documents.part_context), or the relatório it is for (telling.py). `pending` are the pending entries to show, of
     the `pending_count` there are, `thread_id` tells the ones of this conversation, and `answers`
     is the one that the new message certainly answers. `tapped`: it is a tap on an option.
     `fixos` are what the casa pays or receives every month, with what is expected (previstos.told).
@@ -800,7 +823,7 @@ def build_context(
         "# People of the household (registered users)",
     ]
     out += [f"- {u.name}" for u in users] or ["(none yet)"]
-    out += ["", f"You are talking to: {user.name}"]
+    out += ["", f"You are talking to: {user.name if user else 'all of them'}"]
 
     out += [
         "",

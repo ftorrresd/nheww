@@ -1,12 +1,12 @@
 """Things nheww does on its own clock: forgetting threads nobody came back to, trying the queue
 again while the model has no credits, listening again to an audio that could not be transcribed,
 erasing what was excluded 30 days ago, putting in the conversa what is expected on its day
-(confirming.py), beginning a conferência ten minutes after its last file and ending one that nobody answered for three days, reminding of questions nobody answered and of what is due, and reading what is
+(confirming.py), telling the relatórios whose hour has come (relatorios.py), beginning a conferência ten minutes after its last file and ending one that nobody answered for three days, reminding of questions nobody answered and of what is due, and reading what is
 left of the model's credits (credits.py). The nightly backup has a clock of its own (nightly.py).
 
 The loop sleeps until the next moment something is due instead of polling. It looks at the
 database only when a thread starts waiting, when a waiting time ends, while the queue is held,
-when an exclusion becomes final, when the day of a previsto begins, at 10:00 for the reminders, or when the credits are to be read.
+when an exclusion becomes final, when the day of a previsto begins, at the hour of a relatório, at 10:00 for the reminders, or when the credits are to be read.
 """
 
 from __future__ import annotations
@@ -55,6 +55,8 @@ class Scheduler:
         self._silent_at: datetime | None = None  # None = look now
         self._begin_at: datetime | None = None  # None = nothing begins by itself (Engine.may_begin)
         store.on_fixos = self._fixos_changed
+        self._tell_at: datetime | None = None  # None = look now
+        store.on_relatorios = self._relatorios_changed
         self._retry_at: datetime | None = None  # next attempt at a held queue
         self._tick_began: float | None = None  # on the engine's clock; None = asleep
         self._wakes_by = float("inf")
@@ -63,9 +65,9 @@ class Scheduler:
         engine.on_withdrawn = self.erase
 
     def notify(self) -> None:
-        """A thread started waiting, an event waits for another try, an extrato was read, or the queue was held:
+        """A thread started waiting, an event or a relatório waits for another try, an extrato was read, or the queue was held:
         recompute what is due next."""
-        self._sweep_at = self._again_at = None
+        self._sweep_at = self._again_at = self._tell_at = None
         self._wake.set()
 
     def erase(self) -> None:
@@ -75,6 +77,10 @@ class Scheduler:
 
     def _fixos_changed(self) -> None:
         self._due_at = None
+        self._wake.set()
+
+    def _relatorios_changed(self) -> None:
+        self._tell_at = None
         self._wake.set()
 
     async def run(self) -> None:
@@ -109,6 +115,10 @@ class Scheduler:
 
     async def tick(self, now: datetime) -> float:
         """Do what is due and return how many seconds until the next thing is."""
+        if self._tell_at is None or now >= self._tell_at:
+            self._tell_at = self._tell(
+                now
+            )  # first: it waits for nothing, and the queue may be long
         if self._again_at is None or now >= self._again_at:
             self._again_at = await self._again(now)  # first: threads may wait after it
         if self._sweep_at is None or now >= self._sweep_at:
@@ -119,7 +129,14 @@ class Scheduler:
             self._due_at = self._show_due(now)
         if self._silent_at is None or now >= self._silent_at:
             self._silent_at = self._end_silent(now)
-        whens = (self._sweep_at, self._erase_at, self._again_at, self._due_at, self._silent_at)
+        whens = (
+            self._sweep_at,
+            self._erase_at,
+            self._again_at,
+            self._due_at,
+            self._silent_at,
+            self._tell_at,
+        )
         # One that `notify` took back just now is not there: it wakes this anyway.
         due = [at for at in whens if at is not None]
         if (think_at := self.engine.think_at) is not None:
@@ -176,6 +193,17 @@ class Scheduler:
         if day is None:
             return now + timedelta(days=30)
         return datetime(day.year, day.month, day.day, tzinfo=self.settings.tz)
+
+    def _tell(self, now: datetime) -> datetime:
+        """Begin with the relatórios that are due; return when the next one is."""
+        try:
+            at = self.engine.relatorios.look_at()
+            if self.engine.relatorios.due():
+                self.engine.tell()
+        except Exception:
+            log.exception("could not look for the relatórios that are due; trying again in an hour")
+            return now + timedelta(hours=1)
+        return at.astimezone(self.settings.tz) if at else now + timedelta(days=30)
 
     def _remind(self, notifications: Notifications, now: datetime) -> datetime:
         try:

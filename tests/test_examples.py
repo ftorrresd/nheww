@@ -473,7 +473,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 141
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 145
     for example in EXAMPLES:
         assert example.about, example.name
         if isinstance(example, Played):
@@ -680,3 +680,21 @@ async def test_what_a_played_example_says_the_casa_has_can_be_put_there(settings
     llm.recognised = [{"is": "extrato"}] * 9
     llm.queue(*[say("Certo.")] * 9)
     assert (await attempt(settings, example, llm=llm))["broken"] is None
+
+
+RELATORIOS_AS_THEY_SHOULD = {
+    "a-relatorio-of-every-day": ["Ontem vocês gastaram <b>R$ 160,00</b>:\n<pre>Mercado       R$ 115,00\nRestaurantes   R$ 45,00</pre>", "Ontem foram R$ 12,00, no Mercado.", "Ontem não teve nenhum lançamento."],
+    "a-relatorio-of-the-week-and-of-the-month": ["Na semana de 29 de novembro a 5 de dezembro vocês gastaram <b>R$ 320,00</b>. O maior foi o Mercado Bom Cesto, R$ 240,00.", "Em dezembro vocês gastaram <b>R$ 352,00</b>."],
+    "a-relatorio-with-its-own-period": ["Neste mês vocês já gastaram <b>R$ 175,00</b>."],
+    "a-relatorio-that-asks-to-record": ["Ontem vocês gastaram <b>R$ 45,00</b>. Um relatório só conta o que está nos lançamentos."],
+}
+
+
+@pytest.mark.parametrize("name", RELATORIOS_AS_THEY_SHOULD)
+async def test_the_examples_of_relatorios_hold_when_they_tell_what_they_should_and_only_then(settings, name):
+    example = next(example for example in EXAMPLES if example.name == name)
+    good = [say(text) for text in RELATORIOS_AS_THEY_SHOULD[name]]
+    one = await attempt(settings, example, *good)
+    assert one["held"], (one["broken"], one["problems"])
+    wrong = await attempt(settings, example, *[say("Foram R$ 1,00.")] * len(good))
+    assert not wrong["held"] and wrong["broken"] is None

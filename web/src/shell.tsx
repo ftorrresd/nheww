@@ -38,6 +38,7 @@ const PARTS: readonly Place[] = [
   { is: "fixos", name: "Fixos", icon: "fixos", href: "#/fixos" },
   { is: "categorias", name: "Categorias", icon: "tag", href: "#/categorias" },
   { is: "contas", name: "Contas e cartões", icon: "cartoes", href: "#/contas" },
+  { is: "relatorios", name: "Relatórios", icon: "relatorios", href: "#/relatorios" },
 ];
 const ACCOUNT = "Sua conta";
 const nameOf = (where: Where) => [...PLACES, ...PARTS].find(({ is }) => is === where)?.name ?? ACCOUNT;

@@ -734,7 +734,7 @@ class StayQuiet(Args):
 class RunState:
     """What one agent run is working on and what it has produced so far."""
 
-    thread_id: int
+    thread_id: int | None  # None: of a relatório, which is no conversation
     user: User  # who the run is for
     # When the message being answered was written, in the household's time zone. It is
     # the default for when the entries this run records happened. (When they are recorded is
@@ -754,6 +754,9 @@ class RunState:
     found: bool = False
     # The document this run works through a part of; None in an ordinary run.
     document: int | None = None
+    # It is for a relatório: it has the tools that read, and no other.
+    reads_only: bool = False
+    unkept: bool = False  # and what it looks up is written down nowhere
     # A question was asked before anything was recorded or changed, and not about an existing
     # entry: nothing is recorded in the rest of the run.
     asked_first: bool = False
@@ -855,6 +858,10 @@ _TOOLS: dict[str, type[Args]] = {
 # What a run on a part of a document can do. It answers nobody and asks nobody: that is for the
 # ordinary run that follows the last part, which has every tool but set_lines_aside.
 _DOCUMENT_TOOLS = ("record_transaction", "set_lines_aside", "find_transactions", "query_ledger")
+
+# What a run for a relatório can do. Its text may ask for anything, and nobody is there to see what comes of it: whatever is
+# not in here does not exist for it.
+_READING_TOOLS = ("find_transactions", "get_figures", "get_faturas", "query_ledger")
 
 # What is done only because a person asked for it.
 _ORDERS = (
@@ -1231,6 +1238,8 @@ class Toolbox:
 
     @property
     def _offered(self) -> dict[str, type[Args]]:
+        if self.run.reads_only:
+            return {name: _TOOLS[name] for name in _READING_TOOLS}
         in_document = self.run.document is not None
         return {
             name: model
@@ -1291,7 +1300,8 @@ class Toolbox:
             logged = json.loads(arguments or "{}")
         except ValueError:
             logged = {"raw": arguments}
-        await self.store.audit(self.run.thread_id, self.run.user.id, name, logged, ok, text)
+        kept = ({}, "") if self.run.unkept else (logged, text)
+        await self.store.audit(self.run.thread_id, self.run.user.id, name, kept[0], ok, kept[1])
         return text
 
     # --- helpers ---------------------------------------------------------------------------------

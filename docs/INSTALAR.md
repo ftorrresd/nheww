@@ -169,6 +169,20 @@ Cada banco faz o extrato do seu jeito, e o nheww ainda não viu o de todos. Na p
 Experimente assim um extrato de cada banco, um de cada formato que vocês vão usar e uma fatura de cada cartão. Se algum não der certo, conte para quem cuida do nheww qual é o
 banco, qual é o formato (PDF, CSV...) e o que saiu errado. O extrato tem dados de vocês: não mande para mais ninguém.
 
+## Receber um relatório
+
+O nheww pode contar sozinho, na conversa, o que vocês querem saber sempre, como os gastos do dia ou o resumo do mês.
+
+1. Abra **Relatórios**. No celular, fica em **Mais**. No computador, no menu à esquerda.
+2. Toque em **Novo relatório**.
+3. Dê um nome e escreva o que você quer saber, do seu jeito: "Quanto gastamos ontem, por categoria".
+4. Escolha se ele vem todo dia, toda semana ou todo mês, e a que horas.
+5. Toque em **Testar agora** para ver como fica. Só você vê o teste.
+6. Salve.
+
+Ele chega para todos da casa, com uma notificação. Para saber mais, responda ao relatório na conversa.
+Qualquer um de vocês pode mudar, pausar ou remover.
+
 ## Mandar um comprovante do app do banco
 
 ### No Android

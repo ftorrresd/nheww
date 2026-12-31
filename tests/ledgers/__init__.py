@@ -31,9 +31,12 @@ def load(version: int, path: Path) -> None:
 
 
 def answers(version: int) -> dict[str, Any]:
-    """What it showed, with the words for the types as they are now: only those were changed since, on purpose."""
+    """What it showed, with the words for the types as they are now, and that no item of the conversa was a relatório: only
+    those were changed since, on purpose."""
 
     def now_called(one: dict[str, Any]) -> dict[str, Any]:
+        if "blocks" in one:
+            return one | {"titled": False}  # #102
         if one.get("what") != "Tipo":
             return one
         return one | {side: TYPES_SINCE.get(one[side], one[side]) for side in ("before", "after")}

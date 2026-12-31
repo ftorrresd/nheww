@@ -19,9 +19,10 @@
 //   "#/cotas", "#/metas",       one part of the Painel by itself, as it is now: they are places of the rail
 //   "#/fixos", "#/categorias",  "#/contas" has the cartões too, each under the conta that pays it
 //   "#/contas"
+//   "#/relatorios"              what nheww tells by itself: in the menu only, and of no period
 import { useEffect, useState } from "preact/hooks";
 
-const PARTS = ["cotas", "metas", "fixos", "categorias", "contas"] as const;
+const PARTS = ["cotas", "metas", "fixos", "categorias", "contas", "relatorios"] as const;
 /** What of the Painel is a place of its own too. */
 export type Part = (typeof PARTS)[number];
 export const isPart = (of: string | undefined): of is Part => PARTS.some((one) => one === of);

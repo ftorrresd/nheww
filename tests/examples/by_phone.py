@@ -1,8 +1,9 @@
-"""An example that is played with the two phones of the casa, over HTTP and with real files: a conferência, which is more than
-messages and what came of each. It is a function that sends, taps and looks (`Phones`), and says what it expected (`Phones.expect`)."""
+"""An example that is played with the two phones of the casa, over HTTP and with real files: a conferência or a relatório, which are more
+than messages and what came of each. It is a function that sends, taps and looks (`Phones`), and says what it expected (`Phones.expect`)."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from nheww.llm import LLM
+from nheww.relatorios import SUGGESTED
 from nheww.text import normalize
 from tests.phones import PASSWORD, Casa
 
@@ -141,6 +143,29 @@ class Phones:
     async def undoes(self, who: str = "Ana") -> None:
         self._good(await self.people[who].post(f"/api/conferencias/{(await self.conferencia())['id']}/undo"))
         await self.casa.engine.idle()
+
+    async def relatorio(self, name: str, text: str, every: str) -> None:
+        """A new one, on the day and at the hour that the page suggests."""
+        day, hour = SUGGESTED[every]
+        await self._post("/api/relatorios", {"name": name, "text": text, "every": every, "day": day, "time": hour})
+        self._step("Ana", f"[Novo relatório] {name}: {text}", [])
+
+    async def pauses(self, name: str) -> None:
+        there = (await self.people["Ana"].get("/api/relatorios")).json()["relatorios"]
+        one = next(one for one in there if one["name"] == name)
+        self._good(await self.people["Ana"].patch(f"/api/relatorios/{one['id']}", json={"revision": one["revision"], "paused": True}))
+
+    async def comes(self, when: str) -> list[str]:
+        """The clock of the casa gets there. -> what the relatórios that came say, without their names."""
+        last = max((one["changed"] for one in await self._items()), default=0)
+        self.casa.now = datetime.fromisoformat(when).replace(tzinfo=SAO_PAULO).astimezone(UTC)
+        await self.casa.tick()
+        await self.casa.engine.idle()
+        new = [one["text"] for one in await self._items() if one["changed"] > last and one["titled"]]
+        self._step("nheww", when, new)
+        if not new:
+            self.stop(f"no relatório came on {when}")
+        return [re.sub(r"<[^>]+>", "", text).partition("\n")[2] for text in new]
 
     # --- what they see ---
 
