@@ -773,7 +773,7 @@ class Engine:
                 return
             self.relatorios.begin(due)
             tries += 1
-            writer = await self.store.person(one.writer)
+            writer = await self.store.person(one.writer_id)
             assert writer is not None  # noqa: S101 - nobody is ever deleted
             at = due.at.astimezone(self.settings.tz)
             about = period(one.when.every, at.date())
@@ -796,7 +796,7 @@ class Engine:
                 now = self.relatorios.still(due)
                 if now is not None and now.revision == one.revision:
                     # A thread, for a reply to it to be about it.
-                    thread_id = await self.store.create_thread(one.creator)
+                    thread_id = await self.store.create_thread(one.creator_id)
                     await self.store.clear_thread(thread_id)
                     said = f"<b>{html.escape(one.name, quote=False)}</b>\n{text}"
                     place = await self.conversa.say(said, thread_id=thread_id)

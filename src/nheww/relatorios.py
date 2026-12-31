@@ -146,8 +146,8 @@ class Relatorio:
     paused: bool
     created_by: str
     changed_by: str
-    creator: int
-    writer: int  # who wrote its text last
+    creator_id: int
+    writer_id: int  # who wrote its text last
     done_until: datetime
     trying: datetime | None
     tries: int
@@ -179,8 +179,8 @@ def _read(row: sqlite3.Row) -> Relatorio:
         paused=bool(row["paused"]),
         created_by=row["creator"],
         changed_by=row["changer"],
-        creator=row["created_by"],
-        writer=row["written_by"],
+        creator_id=row["created_by"],
+        writer_id=row["written_by"],
         done_until=row["done_until"],
         trying=row["trying"],
         tries=row["tries"],
