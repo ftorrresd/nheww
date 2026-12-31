@@ -712,7 +712,7 @@ DOWNLOADS = [
     Example(
         "a-file-with-filters",
         "Without a period and a format it is this month, as a spreadsheet. Two categorias are what is in both, and a shop is looked for by its name.",
-        bruno("nheww, quero baixar os gastos com restaurantes na viagem", downloaded(1, categories=([FOOD, "Viagem"], ["Viagem", FOOD]), kind=("expense", None)), replied(without=UP_THERE)),
+        bruno("nheww, quero baixar uma planilha dos gastos com restaurantes na viagem", downloaded(1, categories=([FOOD, "Viagem"], ["Viagem", FOOD]), kind=("expense", None)), replied(without=UP_THERE)),
         ana("me manda uma planilha de tudo que já pagamos no Mercado Bom Cesto", downloaded(1, period="", words=has("Bom Cesto"), kind=("expense", None)), replied(without=UP_THERE)),
         ledger=TO_DOWNLOAD,
     ),
