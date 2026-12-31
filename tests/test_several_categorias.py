@@ -64,6 +64,9 @@ async def same_as_before(casa: Casa) -> None:
         for change in (one for done in entry["history"] for one in done["changes"] if one["what"] == "Tipo"):
             for side in ("before", "after"):
                 change[side] = "Transferência interna" if change[side] == "Transferência" else change[side]
+    # And the names of the categorias have another name in what the model queries (#94).
+    for query in (what for where, what in before.items() if where.startswith("query ")):
+        query["columns"] = ["all_categories" if one == "category" else one for one in query["columns"]]
     for where, what in before.items():
         assert seen[where] == what, where
 
@@ -186,7 +189,7 @@ async def test_the_whole_amount_counts_in_each_and_once_in_everything_else(casa,
     assert [one["amount"] for one in seen["people"]] == ["145,00"]
     behind = (await ana.get("/api/painel/entries?period=2026-12&of=cota:1")).json()
     assert (behind["amount"], behind["count"]) == ("100,00", 1)
-    ledger = await casa.db.query_readonly("SELECT category, amount FROM ledger WHERE occurred_on < '2027-01-01' ORDER BY amount")
+    ledger = await casa.db.query_readonly("SELECT all_categories, amount FROM ledger WHERE occurred_on < '2027-01-01' ORDER BY amount")
     assert ledger["rows"] == [["Mercado", 45], ["Transporte, Restaurantes", 100]]
 
     # Merged, it has the one that stays once, in the first of their places.

@@ -72,6 +72,8 @@ that must always hold are code, and the model is only told that they exist:
 | No more leaves a meta than was put into it | `metas.py`: every change adds it all up again in its own transaction, and is undone when the sum would be below zero |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
+| nheww adds a second categoria only when somebody named it | `tools.py` (`Toolbox._with_others`, `_changed_to`), and for a conferência `settling.py` (`Known.others`): the words are looked for in the message, the answers and the memórias (see "Categories") |
+| A correction takes away no categoria that nobody spoke of | `tools.py` (`Toolbox._changed_to`) |
 | A gasto or an estorno has a categoria at least | `store.py` (`NeedsCategory`): no insert without one, and no correction that takes the last one away or makes a receita without one a gasto. The forms and the tools say it before that, each in its own words |
 | No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says that people do it under "Memórias", in "Sua conta" (`web/remembered.py`) |
 | Nobody overwrites what they did not see | `web/entries.py`: a change names the revision it was made on, and an older one is refused with the entry as it is now |
@@ -2071,7 +2073,7 @@ when neither is, it is not even offered, and the movimento is a new one (`Reconc
 
 **What the model may say.** One tool, which no other run has, and which has no field for an amount or a day. `settling.py` checks the whole call: an entry that was not listed under that movimento, one given twice, a field
 that does not go with the answer, a categoria that is not there, a new one that looks like a lançamento told as paid otherwise. If one thing is wrong nothing counts, and it is told what. After three answers what is
-still wrong is a doubt, and the rest is asked anew. A person's name is no reason for a Pix, so that is a doubt unless the contraparte has a history. What always had one categoria gets that one, whatever the model says.
+still wrong is a doubt, and the rest is asked anew. A person's name is no reason for a Pix, so that is a doubt unless the contraparte has a history. What always had one categoria gets that one, whatever the model says, and a second one only when a memória names it.
 
 **While it thinks, people go on.** What it said is done under the lock that recording takes, after looking at the ledger again: what was told meanwhile is linked, and a movimento that has a candidate now which the model did
 not see, or saw otherwise, is asked anew. Movimentos and their lançamentos are written in one transaction, so a stop loses the answer of one part and nothing else.
@@ -2393,15 +2395,15 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 
 | Tool | Does |
 |---|---|
-| `record_transaction` | Adds an expense, income, transfer or refund. Kind, amount, description and counterparty are required, and for an expense or a refund the category, which is one of the list. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
-| `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it; of a parcela it has to say whether the whole purchase is meant); bringing an excluded entry back. |
+| `record_transaction` | Adds an expense, income, transfer or refund. Kind, amount, description and counterparty are required, and for an expense or a refund the category, which is one of the list; others only when somebody named them. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
+| `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it; of a parcela it has to say whether the whole purchase is meant; one category is added, taken away or put in the place of another); bringing an excluded entry back. |
 | `offer_fixo` | Shows the button that creates, changes or ends a fixo, for a person to press. Refuses one that lacks something, and says what to ask. Changes nothing. |
 | `dismiss_previsto` | Says that a fixo gave nothing this month. It can be undone in the app. |
 | `save_meta` | Creates a meta, or changes its name, amount or day. |
 | `move_meta_money`, `correct_meta_money` | Puts money into a meta or takes it out; corrects that. Refuses more than there is, and a probable repeat until told otherwise. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
-| `find_transactions` | Looks up recent entries to correct or show. |
-| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too, and all of them together with each entry once. |
+| `find_transactions` | Looks up recent entries to correct or show. With two categories, what is in both. |
+| `get_figures` | The figures of a period, all of it or of one category, of what is in two at once, of one person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too, and all of them together with each entry once. |
 | `get_faturas` | The faturas of the cartões: the one to be paid, the open one and the next, or the one due in a month, with total, days, what was paid and what is on it. |
 | `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
@@ -2417,7 +2419,12 @@ SQLite; results are rounded to six decimals on the way out, so a sum of thousand
 reads 2154.0 and not 2153.9999999999995, and the model is told to round sums to two.
 
 **Categories** are a list that the household keeps, with what belongs in each; see "Categories"
-below.
+below. In the model's queries `ledger` has one row for each entry and `filed` one for each category of an entry, so a
+condition on the entry (`id IN (SELECT entry FROM filed ...)`) asks for one or for two at once and counts nothing twice, and only
+the spending of each category joins the two. Names are compared whole, so one that is part of another, or has a comma, is no other.
+The column with all the names of an entry is called `all_categories` there: a query that takes it for one
+category (`category = 'Viagem'`) is refused, where it would have answered with a figure that is too low. That the
+figures of the categories have no total, the instructions say, and `get_figures` with the figures when they add up to another sum.
 
 **People** in a tool call are an enum of the registered names. An entry keeps who paid or
 received (`user_id`, by default whoever sent the message) and who reported it (`created_by`).
@@ -2436,6 +2443,21 @@ the list, unless a question of that thread or pending entry offered it, or the p
 has that name and either the word "categoria" or an answer to a question that offered a new one. A
 new one is told to everyone by a notice. An income or a transfer that fits nowhere is recorded without
 a category and nobody is asked: spending is what the categories are for.
+
+**One, and others that somebody named** (#94). nheww chooses one by itself. In the tools it is `category`, and the others are
+`more_categories`, each refused unless one word of its name is in what people wrote or said: the message, its thread, the
+one it replies to, the answers, a memória. An earlier conversation counts when the message points back to it ("o almoço
+também"). The words are compared in the singular (`filing.is_named`), and what was read of a file names nothing. That a
+word is there does not say that it was meant: that much is the model's. Without such a word
+- *a contraparte that had two* suggests one, the one that all of its lançamentos had. The model is told of each by itself, with how
+  many had it, and a conferência adds one too.
+- *an estorno* has all that its purchase has, when that is certain (`refunding.had`), and *a payment of a fixo* all that people
+  gave the fixo.
+
+**A correction** has three arguments: `add_category`, `remove_category`, and `categories`, which is all of them from then on, for one in the
+place of another. In that list no more may be missing than are new, but for those that the new message names, so that "foi
+mercado" cannot lose the trip. What the program cannot tell apart is an entry with one categoria that gets another in
+its place when it was to be added: its line shows it. An option of a question has one categoria, as before.
 
 **In a long document** nobody could answer a question for each line. A line that fits nowhere is set aside
 as `needs_person`, with a note, and the rest go on. The report quotes those lines, and the run that
@@ -2493,6 +2515,8 @@ category, and the context lists them, the most used first:
 - iFood | 10 | expense in Restaurantes (9), expense in Mercado (1)
 - Ronalda | 4 | expense in Diarista (4)
 ```
+
+An entry in two categories is counted in both, so these numbers may add up to more than the entries.
 
 The prompt tells the model four things: to pass a known counterparty's name exactly as
 listed, even when it is written differently now; to file the new entry the way the history
@@ -3242,10 +3266,10 @@ files. Tool arguments are validated (types, allowed values, registered names) be
 touches the database, and no tool removes anything.
 
 **SQL written by the model** reaches the ledger and nothing else. Each query runs on a database
-of its own, in memory, that holds a copy of the `ledger` view: the household's file is opened
+of its own, in memory, that holds a copy of the `ledger` view and the categories of its entries: the household's file is opened
 read-only for the copy and detached before the query runs. What people wrote, the
 files, the audit log and the excluded entries are not in it, so no subquery, join or `WITH` can
-get to them. An authorizer then lets the query read the ledger, call functions and select, and
+get to them. An authorizer then lets the query read those two tables, call functions and select, and
 refuses anything else (SQLite's own catalogue, writing, `ATTACH` of another file, `PRAGMA`,
 loading an extension) before the statement runs. The copy costs some 0.2 s for 30,000 entries, more than half of it to put `recorded_at` on the household's clock.
 Letting the query read the household's file through a list of allowed tables was the
@@ -3658,6 +3682,10 @@ Verified here, with the automated tests and manual runs:
   person tapped or wrote it. In Chromium: the list and its form, the button in the conversa, a number
   that changes while the person reads, no connection, the keyboard, light and dark. **Not verified:**
   how often the real model asks; the examples about categories are there to show it.
+- **Several categorias in the conversa** (`test_told_categorias.py`): with a scripted model that also does what it should not: one that nobody named, one lost
+  in a correction, one that is not on the list; a memória, an answer, a plural; an estorno, a fixo and a conferência; both at once, each and
+  the total, through `get_figures` and SQL. **Not verified:** how the real model tells "foi na viagem" from "foi mercado". The examples
+  `also-of-the-trip` and `in-two-categorias` are there for it, and were not run on it yet.
 - **The first step:** called by its name in several ways and not by its name in a sentence or an
   address; a reply to nheww, to a lançamento and to a person; a lone emoji; only `talk` left alone;
   every unusable answer and a provider that fails leading to a run; what it is shown of the talk;

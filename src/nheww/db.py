@@ -546,7 +546,7 @@ class Database:
         more: whatever the query does, nheww goes on. SQLite enforces the rest, not string
         inspection:
         - the query runs on a database of its own, in memory, that holds a copy of the ledger
-          view and nothing else: messages, logins, files and deleted entries are not there to be
+          view, with the categories of its entries, and nothing else: messages, logins, files and deleted entries are not there to be
           found, whatever the query says. The household's file is opened read-only for the copy
           and detached before the query runs. Copying 30,000 entries takes some 0.2 s;
         - an authorizer lets it read the ledger and call functions, and refuses anything else
@@ -568,6 +568,10 @@ class Database:
             "copy": f"CREATE TABLE ledger AS SELECT *, {_SO_FAR.format(counted=spent)} AS spent,"
             f" {_SO_FAR.format(counted=received)} AS received,"
             f" {_COMING.format(counted=spent)} AS coming FROM household.ledger",
+            "filed": "INSERT INTO filed SELECT x.transaction_id, c.name FROM household.transaction_categories x"
+            " JOIN household.categories c ON c.id = x.category_id"
+            " JOIN household.transactions t ON t.id = x.transaction_id WHERE t.status = 'confirmed'"
+            " ORDER BY x.transaction_id, x.place",
             "statement": statement,
             "today": day.isoformat(),
             "month_end": self.month_end(day).isoformat(),

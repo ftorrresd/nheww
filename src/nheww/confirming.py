@@ -305,7 +305,11 @@ def match(
     def resembles(one: Previsto) -> bool:
         if abs(one.day - day) > NEAR:
             return False
-        same_amount = one.cents == cents and filing.same(one.categories, categories)
+        # A payment that is told has the one that nheww chose, and the fixo may have more.
+        same = filing.same(one.categories, categories) or (
+            bool(categories) and set(categories) <= set(one.categories)
+        )
+        same_amount = one.cents == cents and same
         return f" {normalize(one.name)} " in about or (same_amount and not one.estimate)
 
     expected = [one for one in previstos.waiting(store.db, day + AHEAD) if one.kind == kind]

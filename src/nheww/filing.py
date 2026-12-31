@@ -10,10 +10,13 @@ The columns that `names` and `ids` write are read back as lists.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+import re
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from .db import Database
+from .text import normalize
 
 # The kinds that add to the spending of a categoria, or lower it: they always have one at least.
 IN_CATEGORIES = ("expense", "refund")
@@ -131,3 +134,50 @@ def same(some: Collection[Any], others: Collection[Any]) -> bool:
 def said(names: Iterable[str]) -> str | None:
     """In one line: "Restaurantes, Viagem". None: it has none."""
     return ", ".join(names) or None
+
+
+# --- which ones nheww may choose ---------------------------------------------------------------------
+# It chooses one by itself. The others somebody names: in a message, in an answer or in a memória.
+
+
+def usual(had: Sequence[Sequence[str]]) -> tuple[str, ...]:
+    """What a history suggests, of the categorias that its lançamentos had: the one that all of them had.
+    Never two, because a second one is said each time; of two that all had, the first in the first list. Empty: it was not always
+    the same."""
+    if not had:
+        return ()
+    return tuple([one for one in had[0] if all(one in each for each in had)][:1])
+
+
+def one_by_one(uses: Iterable[Mapping[str, Any]]) -> list[tuple[str, str | None, int]]:
+    """The history of a contraparte (Store.counterparty_habits), as the model is told of it: how many lançamentos of a kind had
+    a categoria, each by itself, so that two that went together do not look like one."""
+    found: Counter[tuple[str, str | None]] = Counter()
+    for use in uses:
+        for name in use["categories"] or (None,):
+            found[use["kind"], name] += use["entries"]
+    return [(kind, name, entries) for (kind, name), entries in found.most_common()]
+
+
+# Words that a name has in common with any text: "Diversão com a criança".
+_SHORTEST = 4
+
+
+def _singular(word: str) -> str:
+    """ "viagens" -> "viagem", "refeicoes" -> "refeicao", "animais" -> "animal"."""
+    for end, one in (("oes", "ao"), ("aes", "ao"), ("ais", "al"), ("eis", "el"), ("ns", "m"), ("res", "r"), ("zes", "z")):  # fmt: skip
+        if len(word) > _SHORTEST and word.endswith(end):
+            return word[: -len(end)] + one
+    return word[:-1] if len(word) >= _SHORTEST and word.endswith("s") else word
+
+
+def _singulars(text: str) -> list[str]:
+    return [_singular(one) for one in re.findall(r"[^\W_]+", normalize(text))]
+
+
+def is_named(name: str, said: str) -> bool:
+    """Do these words name the categoria? One word of its name is enough, in the singular or in the plural: "foi na viagem"
+    names "Viagens" and "Viagem ao Chile". Whether that is what they meant is for the model to tell."""
+    words, there = _singulars(name), set(_singulars(said))
+    telling = [one for one in words if len(one) >= _SHORTEST] or words
+    return any(one in there for one in telling)

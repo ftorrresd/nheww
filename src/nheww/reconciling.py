@@ -952,30 +952,31 @@ class Reconciling:
         )
         if len(went) > 1 or gone or other == each.conta:
             return None
-        return New(last["kind"], last["counterparty"], tuple(last["categories"]), last["method"], last["description"], last["cartao_id"], other)  # fmt: skip
+        return New(last["kind"], last["counterparty"], filing.usual([last["categories"]]), last["method"], last["description"], last["cartao_id"], other)  # fmt: skip
 
     def _holders(self) -> list[str]:
         return [row["name"] for row in self._db.rows("SELECT DISTINCT name FROM conta_holders")]
 
     def _always(self, counterparty: int, cents: int, called: str = "") -> dict[str, Any] | None:
-        """The kind and the categorias that all of this contraparte had, going the same way; None when it had several. What people
+        """The kind and the categoria that all of this contraparte had, going the same way; None when it had several. What people
         answered of the words `called` counts before the rest of it."""
         said = self._answers(called, cents) if called else []
         if len({(row["kind"], frozenset(row["category_ids"])) for row in said}) == 1:
-            kind, categories = said[0]["kind"], tuple(said[0]["categories"])
+            kind, categories = said[0]["kind"], filing.usual([said[0]["categories"]])
             return None if kind == "transfer" else {"kind": kind, "categories": categories}
         rows = self._db.rows(
             f"SELECT t.kind, {filing.names()}, max(t.id) FROM transactions t"
             " WHERE t.status = 'confirmed' AND t.counterparty_id = ?1"
-            f" AND (t.kind = 'transfer' OR (t.kind = 'expense') = ?2) GROUP BY t.kind, {filing.key()}",
+            f" AND (t.kind = 'transfer' OR (t.kind = 'expense') = ?2) GROUP BY t.kind, {filing.key()} ORDER BY max(t.id) DESC",
             counterparty,
             cents < 0,
         )
-        if len(rows) != 1 or rows[0]["kind"] == "transfer":
+        if len({row["kind"] for row in rows}) != 1 or rows[0]["kind"] == "transfer":
             return None
-        if not rows[0]["categories"] and rows[0]["kind"] in FILED:
+        always = filing.usual([row["categories"] for row in rows])
+        if not always and (rows[0]["kind"] in FILED or any(row["categories"] for row in rows)):
             return None
-        return {"kind": rows[0]["kind"], "categories": tuple(rows[0]["categories"])}
+        return {"kind": rows[0]["kind"], "categories": always}
 
     def _add(self, number: int, each: Seen, new: New, said_by: SaidBy) -> None:
         """Nobody told it. Its amount and its day are the bank's. It may be a previsto that waits, which it confirms, or that somebody

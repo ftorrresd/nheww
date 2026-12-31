@@ -3524,6 +3524,46 @@ class Store:
         )
         return [dict(r) for r in rows]
 
+    def said_in(self, message_id: int | None) -> str:
+        """What a person wrote or spoke in this message alone."""
+        return self.db.value(
+            "SELECT COALESCE(m.text, '') || ' ' || COALESCE((SELECT group_concat(a.extracted, ' ')"
+            " FROM attachments a WHERE a.message_id = m.id AND a.kind = 'voice'), '')"
+            " FROM messages m WHERE m.id = ?1 AND m.direction = 'in'",
+            message_id,
+        ) or ""  # fmt: skip
+
+    def said_by_people(
+        self, threads: Collection[int], message_id: int | None, pending: Collection[int]
+    ) -> str:
+        """What may name a categoria: what people wrote or spoke in these threads, in the threads of these pending entries and in
+        the message this one replies to, the answers they gave there, and the memórias. Not what was read of a file. A question
+        that was answered with a yes was said too."""
+        here = json.dumps(list(threads)), json.dumps(list(pending)), message_id
+        parts = [
+            row["text"]
+            for row in self.db.rows(
+                "SELECT m.text FROM messages m WHERE m.direction = 'in' AND m.deleted_at IS NULL AND (m.id = ?3"
+                " OR m.id = (SELECT reply_to FROM messages WHERE id = ?3)"
+                f" OR m.thread_id {_IN_LIST.format(n=1)}"
+                f" OR m.thread_id IN (SELECT thread_id FROM pending_entries WHERE id {_IN_LIST.format(n=2)}))"
+                " UNION ALL SELECT a.extracted FROM attachments a JOIN messages m ON m.id = a.message_id"
+                " WHERE a.kind = 'voice' AND m.deleted_at IS NULL"
+                f" AND (m.id = ?3 OR m.thread_id {_IN_LIST.format(n=1)})"
+                " UNION ALL SELECT text FROM notes",
+                *here,
+            )
+        ]
+        for row in self.db.rows(
+            "SELECT text, answer FROM questions WHERE answer IS NOT NULL"
+            f" AND (thread_id {_IN_LIST.format(n=1)} OR pending_id {_IN_LIST.format(n=2)})",
+            *here[:2],
+        ):
+            parts.append(row["answer"])
+            if re.match(r"(sim|isso|os dois|as duas)\b", normalize(row["answer"])):
+                parts.append(row["text"])
+        return "\n".join(filter(None, parts))
+
     def may_create_category(
         self, name: str, thread_id: int, pending: Collection[int], message_id: int | None
     ) -> bool:
@@ -3542,15 +3582,7 @@ class Store:
         ]
         if wanted in map(normalize, offered):
             return True
-        said = _words(
-            self.db.value(
-                "SELECT COALESCE(m.text, '') || ' ' || COALESCE((SELECT group_concat(a.extracted, ' ')"
-                " FROM attachments a WHERE a.message_id = m.id AND a.kind = 'voice'), '')"
-                " FROM messages m WHERE m.id = ?1 AND m.direction = 'in'",
-                message_id,
-            )
-            or ""
-        )
+        said = _words(self.said_in(message_id))
         chose = " categoria " in said or self.db.value(
             "SELECT 1 FROM questions WHERE answered_in = ?1 AND new_category IS NOT NULL",
             message_id,

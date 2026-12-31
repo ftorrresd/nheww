@@ -248,7 +248,7 @@ async def test_what_a_phone_was_told_is_saved_is_on_the_disk(db):
 async def test_report_query_returns_columns_and_json_safe_rows(db, store):
     await _seed(store)
     result = await db.query_readonly(
-        "SELECT category, sum(amount) AS total, max(occurred_on) AS ultimo FROM ledger GROUP BY 1;"
+        "SELECT category, sum(amount) AS total, max(occurred_on) AS ultimo FROM ledger JOIN filed ON entry = id GROUP BY 1;"
     )
     assert result == {
         "columns": ["category", "total", "ultimo"],
@@ -370,7 +370,7 @@ async def test_report_query_reaches_the_ledger_and_nothing_else(db, store, sql):
     [
         ("SELECT count(*) FROM ledger", [[3]]),
         ("SELECT count(*), round(sum(amount), 2) FROM ledger WHERE kind = 'expense'", [[3, 65.0]]),
-        ("SELECT category, sum(amount) FROM ledger GROUP BY category ORDER BY 2", [["Casa", 5.0], ["Mercado", 60.0]]),
+        ("SELECT category, sum(amount) FROM ledger JOIN filed ON entry = id GROUP BY category ORDER BY 2", [["Casa", 5.0], ["Mercado", 60.0]]),
         ("SELECT counterparty, count(*) FROM ledger GROUP BY 1 ORDER BY 1", [["Ronalda", 1], ["Sabor Mineiro", 2]]),
         ("SELECT person, sum(amount) FROM ledger GROUP BY person ORDER BY person", [["Ana", 15.0], ["Bruno", 50.0]]),
         (
@@ -407,7 +407,7 @@ async def test_report_query_can_do_what_the_model_is_taught(db, store, ana, brun
 async def test_the_example_queries_in_the_models_instructions_run(db, store):
     await _seed(store)
     examples = LEDGER_SCHEMA.split("Examples:")[1].split(";")[:-1]
-    assert len(examples) == 3
+    assert len(examples) == 4
     for sql in examples:
         await db.query_readonly(sql)
 

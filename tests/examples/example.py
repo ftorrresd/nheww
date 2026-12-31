@@ -58,7 +58,7 @@ class Entry:
     kind: Any
     amount: Any
     counterparty: Any = None
-    category: Any = None
+    category: Any = None  # of several, in the ledger ("Restaurantes", "Viagem"), and expected "Restaurantes, Viagem"
     method: Any = "unknown"
     date: Any = None  # "2026-03-17"; None is the day of the message (or of the example)
     time: Any = None  # "20:00", or NO_HOUR; None is not checked (in the ledger, noon)

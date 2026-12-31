@@ -70,8 +70,9 @@ async def everything(casa, phone) -> dict[str, Any]:
     for number in [row["id"] for row in casa.db.rows("SELECT id FROM conferencias ORDER BY id")]:
         await get(f"/api/conferencias/{number}")
     await get("/api/conversa")
-    for table in ("ledger", "ledger WHERE category = 'Alimentação'"):
-        seen[f"query {table}"] = await casa.db.query_readonly(f"SELECT * FROM {table} ORDER BY id", limit=1000)
+    # The name is the question as version 1 was asked it. By categoria it is asked through `filed` since (#94).
+    for table, which in (("ledger", ""), ("ledger WHERE category = 'Alimentação'", " WHERE id IN (SELECT entry FROM filed WHERE category = 'Alimentação')")):
+        seen[f"query {table}"] = await casa.db.query_readonly(f"SELECT * FROM ledger{which} ORDER BY id", limit=1000)
     return seen
 
 
