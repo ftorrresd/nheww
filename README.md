@@ -166,6 +166,7 @@ the device.
 | "apaga o almoço de ontem" | Shows it with an "Excluir" button. nheww excludes nothing itself: a person taps and confirms |
 | "como fica janeiro?", "quanto deve sobrar este mês?" | Says what should come in, what is already committed (fixos, parcelas and what is recorded for that month) and what is free, as the Painel shows them |
 | Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures and points to the Painel |
+| "me manda os lançamentos de março em Excel", "os gastos do Bruno no Sabor Mineiro em CSV" | Says how many there are and gives a "Baixar" button. Without a period it is this month, and without a format a spreadsheet (XLSX). The file has what the ledger has when you download it, and only opens for someone who is logged in |
 | "o que lançamos ontem?" | Lists what was recorded yesterday, whatever day it happened. "O que gastamos ontem?" goes by when it happened, like every figure |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |
 | "anota no #41 que foi presente da mãe" | Adds a note to the entry; notes are searchable later |

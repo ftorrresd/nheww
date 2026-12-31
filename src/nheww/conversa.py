@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Protocol
 
-from .models import OutFixo
+from .models import OutDownload, OutFixo
 from .store import Store
 
 
@@ -82,6 +82,17 @@ class Conversa(Protocol):
 
     async def offer_fixo(self, offer: OutFixo, *, person: int, thread_id: int | None = None) -> int:
         """The button that creates, changes or ends a fixo, for anyone to press."""
+        ...
+
+    async def offer_download(
+        self,
+        offer: OutDownload,
+        *,
+        person: int,
+        thread_id: int | None = None,
+        reply_to: int | None = None,
+    ) -> int:
+        """What can be downloaded, in words, with the link that does it."""
         ...
 
     async def show_file(
@@ -185,6 +196,18 @@ class StoredConversa:
             terms=offer.terms,
             user_id=person,
             thread_id=thread_id,
+        )
+
+    async def offer_download(
+        self,
+        offer: OutDownload,
+        *,
+        person: int,
+        thread_id: int | None = None,
+        reply_to: int | None = None,
+    ) -> int:
+        return self.store.add_download(
+            offer.said, offer.asked, user_id=person, thread_id=thread_id, reply_to=reply_to
         )
 
     async def show_file(

@@ -26,6 +26,7 @@ from nheww.fixos import Given, create
 from nheww.llm import LLM
 from nheww.metas import Metas
 from nheww.models import Attachment, Device, Inbound
+from nheww.money import Money, Period, Wanted
 from nheww.parcelas import plan
 from nheww.router import names_nheww
 from nheww.store import _FIRST, Store
@@ -57,6 +58,7 @@ class Seen:
     merges: list[str] = field(default_factory=list)  # the buttons that merge two categories, as they read
     # What the buttons do, and what became of the previstos of the month: name -> status.
     fixos: list[dict[str, Any]] = field(default_factory=list)
+    downloads: list[dict[str, Any]] = field(default_factory=list)  # what the links download, with names, and how many `entries`
     settled: dict[str, str] = field(default_factory=dict)
     # The metas by id: name, amount, until, saved; before and after.
     metas: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
@@ -222,6 +224,8 @@ class Casa:
             terms = offer["terms"] or {}
             amount = {"amount": f"{Decimal(terms['cents']) / 100:.2f}"} if "cents" in terms else {}
             seen.fixos.append({"what": offer["what"], "month": offer["month"]} | _in_one(terms) | amount)
+        elif item["download"]:
+            seen.downloads.append(await self._download(item["download"]))
         elif item["kind"] == "text" or (item["text"] or "").startswith("Conferência de extratos"):
             seen.replies.append(to_plain(item["text"]))
         elif item["kind"] == "entry":
@@ -241,6 +245,14 @@ class Casa:
             )
         if item["kind"] in ("text", "question"):
             self._places["last"] = item["id"]
+
+    async def _download(self, asked: dict[str, Any]) -> dict[str, Any]:
+        """What it asks for, with names, and how many lançamentos that finds."""
+        people, called = ({str(row["id"]): row["name"] for row in self.store.db.rows(f"SELECT id, name FROM {table}")} for table in ("users", "categories"))
+        when = asked["period"] if asked["period"] in ("", "coming") else Period.parse(asked["period"])
+        wanted = Wanted(when or None, asked["words"], asked["kind"], asked["categories"], asked["person"], asked["method"])
+        names = {"categories": [called[one] for one in asked["categories"]], "person": people.get(asked["person"])}
+        return asked | names | {"entries": Money(self.store).search(wanted, 1).count}
 
     def _metas(self) -> dict[int, dict[str, Any]]:
         def reais(cents: int) -> str:

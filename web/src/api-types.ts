@@ -705,6 +705,7 @@ export interface Item {
   merge: MergeOffer | null;
   previsto: Previsto | null;
   fixo: "create" | "change" | "end" | null;
+  download: ToDownload | null;
   files: Array<File>;
   audio: Audio | null;
   quote: number | null;
@@ -1392,6 +1393,16 @@ export interface Still {
 export interface Tap {
   question: number;
   option: number;
+}
+
+export interface ToDownload {
+  period: string;
+  words: string;
+  kind: "expense" | "income" | "transfer" | "refund" | null;
+  categories: Array<string>;
+  person: string | null;
+  method: string | null;
+  format: "xlsx" | "csv" | "json";
 }
 
 export interface Totals {

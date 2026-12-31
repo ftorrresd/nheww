@@ -519,6 +519,19 @@ class MergeOffer(Wire):
     into: int
 
 
+class ToDownload(Wire):
+    """The link that nheww put in the conversa: a period, filters and a format of the full list, as `Search` and `Download` have
+    them. The app makes the address of it."""
+
+    period: str
+    words: str
+    kind: Literal["expense", "income", "transfer", "refund"] | None
+    categories: list[str]
+    person: str | None
+    method: str | None
+    format: Literal["xlsx", "csv", "json"]
+
+
 class Lines(Wire):
     """Some lines of a text, from the first to the last of them, counted from 0."""
 
@@ -765,6 +778,7 @@ class Item(Wire):
     merge: MergeOffer | None  # what a person can confirm under its `text`
     previsto: Previsto | None
     fixo: Literal["create", "change", "end"] | None  # likewise: what it does to a fixo
+    download: ToDownload | None  # the link under its `text`
     files: list[File]
     audio: Audio | None
     quote: int | None  # the place of the item shown above it, which it replies to

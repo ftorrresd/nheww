@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Locator, Page, expect
 
-from tests.phones import IPHONE
+from tests.helpers import say, use
+from tests.phones import IPHONE, write
 from tests.test_browser import (  # noqa: F401
     COMPUTER,
     PHONE,
@@ -22,6 +23,7 @@ from tests.test_browser import (  # noqa: F401
     chromium,
     dev,
     enter,
+    llm,
     new_page,
     playwright,
 )
@@ -162,6 +164,49 @@ async def test_with_nothing_found_there_is_nothing_to_download(december, new_pag
     await search(page).fill("nada disso")
     await expect(page.get_by_text("Nenhum lançamento encontrado.")).to_be_visible()
     await expect(page.get_by_role("button", name="Baixar", exact=True)).to_have_count(0)
+
+
+async def test_a_link_in_the_conversa_opens_it_with_all_that_was_asked_for(llm, december, bruno, new_page):
+    trip, meals = (await december.store.resolve_category("Viagem & Cia"))[0], december.store.find_category("Restaurantes")["id"]
+    await december.store.update_transaction(await entry(december, "100", shop="Café & Pão"), {"category_ids": [meals, trip]})
+    given = {"period": "2026-12", "format": "csv", "categories": ["Restaurantes", "Viagem & Cia"], "person": "Ana", "method": "pix", "kind": "expense", "text": "café & pão"}
+    llm.queue(use(("offer_download", given), ("offer_download", {"period": "all"}), ("offer_download", {"period": "coming", "format": "json"})), say("-"))
+    await write(bruno, "@nheww me manda o café da viagem em CSV", "manda-0001")
+    await december.engine.idle()
+    page = await new_page(**PHONE)
+    await enter(page)
+    links = page.get_by_role("link", name="Baixar lançamentos")
+    await expect(links).to_have_count(3)
+    await links.first.click()
+    await expect(sheet(page).locator("p").first).to_have_text("1 lançamento · Dezembro, com os filtros da lista.")
+    await expect(sheet(page).get_by_role("radio", name="CSV")).to_be_checked()
+    async with page.expect_download() as download:
+        await button(page, "Baixar").click()
+    [row] = csv.DictReader(io.StringIO(Path(await (await download.value).path()).read_text("utf-8-sig")), delimiter=";")
+    assert row["Contraparte"] == "Café & Pão"
+    # The others, without a filter. "Back" leads to the conversa, and the link works again.
+    for n, what in ((1, "10 lançamentos · Todo o período. Inclui os dos próximos meses."), (2, "1 lançamento · Próximos meses."), (1, "10 lançamentos · Todo")):
+        await button(page, "Cancelar" if n == 2 or what.endswith("Todo") else "Fechar").first.click()
+        await page.go_back()
+        await links.nth(n).click()
+        await expect(sheet(page).locator("p").first).to_contain_text(what)
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_the_link_in_the_conversa_is_accessible(llm, december, bruno, new_page, screen, scheme):
+    given = {"period": "2026-12", "categories": ["Restaurantes"], "person": "Bruno", "text": "sabor mineiro"}
+    llm.queue(use(("offer_download", {})), say("-"), use(("offer_download", given)), say("-"))
+    for n, text in enumerate(("@nheww me manda os lançamentos em Excel", "@nheww e só os do Bruno no Sabor Mineiro")):
+        await write(bruno, text, f"manda-000{n}")
+        await december.engine.idle()
+    page = await new_page(**screen, color_scheme=scheme)
+    await enter(page)
+    await expect(page.get_by_role("link", name="Baixar lançamentos")).to_have_count(2)
+    name = f"{'phone' if screen is PHONE else 'computer'}-{scheme}"
+    if SHOTS:
+        await page.screenshot(path=f"{SHOTS}/link-{name}.png")
+    await accessible(page, "Conversa", screen, scheme)
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

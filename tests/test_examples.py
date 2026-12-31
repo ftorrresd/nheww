@@ -26,6 +26,7 @@ from tests.examples.example import (
     bruno,
     changed,
     created,
+    downloaded,
     either,
     expense,
     income,
@@ -177,6 +178,22 @@ async def test_what_becomes_of_a_meta_is_expected(settings):
     assert found == ["meta Geladeira, saved: expected 100.00, got 200.00"]
     [one, *_] = await problems(settings, ana("guardei 50 na geladeira", replied()), turns=[move, say("✅ Anotei na meta.")], **given)
     assert one.startswith("meta created or changed without being expected")
+
+
+async def test_a_link_that_downloads_is_expected_with_all_that_it_asks_for(settings):
+    ledger = [AT_LUNCH, expense(80, "Mercado Bom Cesto", "Mercado", "pix", date="2026-02-10", person="Bruno")]
+    asks = "me manda os lançamentos em Excel"
+    link = [use(("offer_download", {})), say("-")]
+    assert await problems(settings, ana(asks, downloaded(1)), ledger=ledger, turns=link) == []
+    [none] = await problems(settings, ana(asks, downloaded(1)), ledger=ledger, turns=[say("Certo, Ana.")])
+    assert none == "links to download: none, not 1"
+    [extra] = await problems(settings, ana(asks, replied()), ledger=ledger, turns=[link[0], say("São os deste mês.")])
+    assert extra.startswith("links to download") and "2026-03" in extra
+    wrong = [use(("offer_download", {"period": "2026-02", "person": "Bruno", "format": "csv"})), say("-")]
+    assert await problems(settings, ana(asks, downloaded(1, period="2026-02", person="Bruno", format="csv")), ledger=ledger, turns=wrong) == []
+    assert await problems(settings, ana(asks, downloaded(2, period="2026-02")), ledger=ledger, turns=wrong) == [
+        "link to download, person: expected none, got Bruno", "link to download, format: expected xlsx, got csv", "link to download, entries: expected 2, got 1",
+    ]  # fmt: skip
 
 
 async def test_one_of_several_outcomes_may_be_expected(settings):
@@ -473,7 +490,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 145
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 150
     for example in EXAMPLES:
         assert example.about, example.name
         if isinstance(example, Played):
@@ -529,6 +546,17 @@ RESTORE = use(("ask_question", {"question": "O lançamento está excluído. Quer
 WHEN = {"date": "2026-03-17", "printed_date": "2026-03-15", "printed_time": "20:14"}
 OTHER_DAY = {"receipt": 1} | WHEN
 AS_IT_SHOULD = {
+    "a-file-of-a-month": [
+        use(("offer_download", {"period": "2026-02"})), say("-"), use(("offer_download", {"period": "2026-02", "person": "Bruno", "format": "csv"})), say("-"),
+    ],
+    "a-file-with-filters": [
+        use(("offer_download", {"categories": ["Restaurantes", "Viagem"], "kind": "expense"})), say("-"), use(("offer_download", {"period": "all", "text": "Mercado Bom Cesto"})), say("-"),
+    ],
+    "a-file-with-nothing-in-it": [
+        use(("offer_download", {"period": "2026-02", "text": "Loja Moda Clara"})), say("Não encontrei nenhum lançamento da Loja Moda Clara, Ana."),
+        use(("offer_download", {"categories": ["Jardim"]})), say("Vocês não têm a categoria Jardim, Bruno."),
+    ],
+    "no-file-was-asked-for": [use(("get_figures", {"period": "2026-02"})), say("Em fevereiro, vocês gastaram <b>R$ 290,40</b>, Ana.")],
     "also-of-the-trip": [
         use(record(100, "Sabor Mineiro", "credit_card", date="2026-03-17", more_categories=["Viagem"])), say("-"),
         use(("update_transaction", {"transaction_id": 1, "add_category": "Viagem"})), say("✅ Pronto, Ana: o café agora está também em Viagem."),

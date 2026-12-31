@@ -16,6 +16,7 @@ from tests.examples.example import (
     Changed,
     Created,
     Discarded,
+    Downloaded,
     Either,
     Entry,
     Expected,
@@ -110,6 +111,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     if sorted(merges) != sorted(seen.merges):
         found.append(f"merges offered: {', '.join(seen.merges) or 'none'}, not {', '.join(merges) or 'none'}")
     found += _fixos(of(FixoOffered), seen)
+    found += _downloads(of(Downloaded), seen)
     found += _metas(of(MetaIs), seen)
     settled = {one.name: one.status for one in of(Settled)}
     if settled != seen.settled:
@@ -123,7 +125,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     # The line of a new entry is its confirmation, and of a previsto that was settled the program says
     # so. `replied(without=...)` by itself only says what a reply, if there is one, must not have in it.
     awaited = [one for one in of(Replied) if one.figures or one.mentions or not one.without]
-    if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.new or seen.settled or seen.metas[0] != seen.metas[1])):
+    if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.downloads or seen.new or seen.settled or seen.metas[0] != seen.metas[1])):
         found.append("there was no reply")
     for one in of(Replied):
         found += _replied(one, "\n".join(seen.replies))
@@ -137,6 +139,17 @@ def _fixos(wanted: list[FixoOffered], seen: Seen) -> list[str]:
         f"button for a fixo, {line}"
         for one, shown in zip(wanted, seen.fixos, strict=True)
         for line in _differences(_wanted(one.fields | {"what": one.what}), shown)
+    ]
+
+
+def _downloads(wanted: list[Downloaded], seen: Seen) -> list[str]:
+    if len(wanted) != len(seen.downloads):
+        return [f"links to download: {seen.downloads or 'none'}, not {len(wanted)}"]
+    none = {"period": seen.day[:7], "words": "", "kind": None, "categories": [], "person": None, "method": None, "format": "xlsx"}
+    return [
+        f"link to download, {line}"
+        for one, shown in zip(wanted, seen.downloads, strict=True)
+        for line in _differences(none | one.fields | {"entries": one.entries}, shown)
     ]
 
 
@@ -478,6 +491,8 @@ def describe_expected(expected: Sequence[Expected], seen: Seen) -> list[str]:
                 out.append(f"category created: {_say(name) if name else 'any'}")
             case MergeOffered(category, into):
                 out.append(f"offered to merge: {category} into {into}")
+            case Downloaded(entries, fields):
+                out.append(f"a link that downloads {entries}: " + ", ".join(f"{key} {_say(value)}" for key, value in fields.items()))
             case MetaIs(name, fields):
                 out.append(f"meta {_say(name)}: " + ", ".join(f"{key} {_say(value)}" for key, value in fields.items()))
             case Nothing():
@@ -502,6 +517,7 @@ def describe_seen(seen: Seen) -> list[str]:
     if made := seen.categories[1] - seen.categories[0]:
         out.append(f"categories created or renamed: {', '.join(sorted(made))}")
     out += [f"offered: {text}" for text in seen.merges]
+    out += [f"a link to download: {one}" for one in seen.downloads]
     if seen.discarded:
         out.append(f"pending entries given up: {seen.discarded}")
     for question in seen.questions:

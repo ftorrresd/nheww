@@ -7,7 +7,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { choices } from "./api";
-import type { Behind, Choices, Search } from "./api-types";
+import type { Behind, Choices, Search, ToDownload } from "./api-types";
 import { REAIS } from "./amount";
 import type { Editable } from "./entry";
 import { Downloading, type Format, isFormat } from "./download";
@@ -15,7 +15,7 @@ import { Icon } from "./icons";
 import { cameBack, type Panel, positive } from "./painel";
 import { Dates, howMany, Lines, Problem, taken } from "./painel-page";
 import { fullMonth, periodName } from "./periods";
-import { parts, swap, toDownload } from "./place";
+import { DOWNLOAD, parts, swap, toDownload } from "./place";
 
 /** What the address says, in place of a figure, for the full list. */
 export const ALL = "lancamentos";
@@ -44,6 +44,14 @@ export function placeOf({ period, categories = [], ...filters }: Filters): strin
   for (const one of categories) query.append(CATEGORY, one);
   for (const name of names) if (filters[name]) query.set(IN_ADDRESS[name], filters[name]);
   return `#/painel/${period || ANY}/${ALL}${query.size ? `?${query}` : ""}`;
+}
+
+/** The address of what nheww offers to download in the conversa: this list with its filters, and "Baixar" open over it. It is made
+ * here, of what the program says, and never by the model. */
+export function placeToDownload({ period, words, kind, categories, person, method, format }: ToDownload): string {
+  const filters = { words, categories, kind: kind ?? "", person: person ?? "", method: method ?? "" };
+  const place = placeOf({ period: period === "coming" ? COMING : period, ...filters });
+  return `${place}${place.includes("?") ? "&" : "?"}${DOWNLOAD}=${format}`;
 }
 
 function filtersAt(period: string, query: string): Filters {
