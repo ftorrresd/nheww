@@ -199,6 +199,12 @@
 .edit > p {
   margin-bottom: 14px;
 }
+.edit > p.state {
+  margin-top: 14px; /* how far a file to download is */
+}
+.edit > p.state:empty {
+  margin-top: 0;
+}
 /* What it can end with is always at hand, however long the form */
 .edit .buttons {
   position: sticky;

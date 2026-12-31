@@ -101,7 +101,7 @@ export function Downloading({ wanted, format: first, what, coming, narrowed, onC
           {error}
         </p>
       )}
-      <p class="note" role="status">
+      <p class="state" role="status">
         {state === "waiting" && "Preparando o arquivo…"}
         {state === "ready" && !error && "O arquivo está pronto."}
         {over && (isApple && isInstalled ? "Pronto." : "Pronto. O arquivo está nos downloads deste aparelho.")}
