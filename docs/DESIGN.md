@@ -2563,7 +2563,8 @@ A categoria, a cota, a meta, a fixo (#98), a conta, a cartão (#99) or a relató
 - **A line for each** says what was done, everyone gets it, and "Editar" on it opens the form (`opens`, `opening.tsx`). A change says each value before and after
   (`text.before_and_after`). If the thing is gone the form says that. The form has what is there now, not what the line says.
 - **A change** starts from what is there when it is made, in its transaction, and touches only the fields it names. So what somebody changed
-  meanwhile stays. A fixo that has a change scheduled for a later month keeps it (`fixos.amend`), and nheww says so.
+  meanwhile stays. A name, a day, an amount or a date that nobody spoke of is refused (`Toolbox._refuse_unasked`), and "quanto foi em restaurantes?" renames nothing.
+  People say a name in many forms, so one word of the new one is enough, or that they ask for another name. A fixo that has a change scheduled for a later month keeps it (`fixos.amend`), and nheww says so.
 - **Removing** is a line with a button, which opens the form at its question. It says what goes with it, as in the Painel. Once somebody removed it, there or
   here, the button goes, and the line says who did it (`Store.close_removals`).
 

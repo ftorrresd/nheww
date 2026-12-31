@@ -3750,7 +3750,7 @@ class Store:
             *here[:2],
         ):
             parts.append(row["answer"])
-            if re.match(r"(sim|isso|os dois|as duas)\b", normalize(row["answer"])):
+            if re.match(r"(sim|isso|os dois|as duas|pode( ser| sim)?$|claro|ok|beleza)\b", normalize(row["answer"])):  # fmt: skip
                 parts.append(row["text"])
         return "\n".join(filter(None, parts))
 

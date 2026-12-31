@@ -50,3 +50,43 @@ def test_what_nobody_said_is_not_found(said, amount):
 @pytest.mark.parametrize(("said", "hour"), [("todo domingo às nove e meia", "09:30"), ("toda sexta às 19h30", "19:30"), ("todo dia à uma da tarde", "13:00"), ("todo dia às dez, vinte reais", "10:00")])
 def test_an_hour_is_found(said, hour):
     assert Words(said).hour(dt.time.fromisoformat(hour))
+
+
+@pytest.mark.parametrize(("said", "new", "old"), [
+    ("muda Restaurantes para Comer fora", "Comer fora", "Restaurantes"),
+    ("a categoria restaurante vira comida na rua", "Comida na rua", "Restaurantes"),
+    ("troca o nome da categoria Restaurantse", "Restaurantes", "Restaurantse"),
+    ("põe um nome melhor nessa categoria", "Alimentação fora de casa", "Restaurantes"),
+    ("muda o Aluguel da casa pra só aluguel", "Aluguel", "Aluguel da casa"),
+    ("o aluguel agora é aluguel da casa nova", "Aluguel da casa nova", "Aluguel"),
+    ("muda restaurantes pra restaurante", "Restaurante", "Restaurantes"),
+    ("junta viagem com passeio nessa categoria aí, fica viagem e passeio", "Viagens e passeios", "Viagem"),
+    ("muda pra resturante e bar", "Restaurantes e bares", "Comida"),
+    ("carro passa a ser AP", "AP", "Carro"),
+    ("a academia agora é a Smart, 95", "Academia Smart", "Academia"),
+])  # fmt: skip
+def test_another_name_is_known_in_the_forms_that_people_give_it(said, new, old):
+    assert Words(said).renamed(new, old)
+
+
+@pytest.mark.parametrize(("said", "new", "old"), [
+    ("quanto foi em restaurantes?", "Comida fora", "Restaurantes"),
+    ("quanto foi em restaurantes?", "Restaurante", "Restaurantes"),
+    ("a academia agora é 95", "Outro nome", "Academia"),
+    ("quanto pagamos de aluguel?", "Aluguel", "Aluguel da casa"),
+])  # fmt: skip
+def test_a_name_that_nobody_said_is_not(said, new, old):
+    assert not Words(said).renamed(new, old)
+
+
+@pytest.mark.parametrize(("said", "another"), [
+    ("a academia agora é dia 20", False), ("a academia passou pro dia vinte e cinco", False), ("todo dia 10 e 95 reais", True), ("dia 5 mil e duzentos", True),
+    ("50 a mais", True), ("o dobro", True), ("subiu 10%", True), ("agora é noventa", True), ("e o aluguel?", False),
+])  # fmt: skip
+def test_a_day_is_no_other_amount(said, another):
+    assert Words(said).another() is another
+
+
+@pytest.mark.parametrize("said", ["passa pro dia 20", "vence dois dias depois", "adia uma semana", "agora é no quinto dia útil", "passa pro fim do mês", "no mesmo dia do aluguel"])
+def test_another_day_may_be_said_without_its_number(said):
+    assert Words(said).another_day(20)

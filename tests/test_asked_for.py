@@ -270,6 +270,69 @@ async def test_a_meta_has_the_amount_that_they_said(casa, ana):
     assert "the amount" in refused(casa) and await metas(ana) == []
 
 
+# --- a change that nobody asked for ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("said", "more", "unsaid"), [
+    ("a academia agora é 95", {"amount": 95, "day": 20}, "that day"),
+    ("a academia agora é 95", {"amount": 95, "name": "Outro nome"}, "the name 'Outro nome'"),
+    ("a academia agora é 95", {"amount": 95, "counterparty": "Loja Azul"}, "who is paid now"),
+    ("a academia agora é dia 20", {"day": 20, "amount": 95}, "another amount"),
+])  # fmt: skip
+async def test_a_fixo_changes_in_what_they_said_and_nothing_else(casa, ana, said, more, unsaid):
+    gym = await make(ana, name="Academia", counterparty="Academia", amount="90,00", day=10)
+    before = await listed(ana)
+    asked = {name: value for name, value in more.items() if name in ("day" if "dia" in said else "amount",)}
+    await told(casa, ana, said, use(("save_fixo", {"fixo": gym} | more)), use(("save_fixo", {"fixo": gym} | asked)), say("-"))
+    [no, yes] = casa.llm.tool_results()
+    assert f"they did not say {unsaid}" in no["error"] and yes["ok"]
+    changed = {name for name in ("name", "amount", "day", "counterparty") if (await listed(ana))[0][name] != before[0][name]}
+    assert changed == asked.keys()
+
+
+async def test_several_things_of_a_fixo_change_at_once(casa, ana):
+    gym = await make(ana, name="Academia", counterparty="Academia", amount="90,00", day=10)
+    await asks(casa, ana, "a academia agora é a Smart, 95 reais, todo dia vinte", "save_fixo", fixo=gym, name="Academia Smart", counterparty="Smart", amount=95, day=20)
+    [now] = await listed(ana)
+    assert (now["name"], now["counterparty"], now["amount"], now["day"]) == ("Academia Smart", "Smart", "95,00", 20)
+
+
+@pytest.mark.parametrize("more", [{"name": "Comida fora"}, {"description": "Bares e padarias"}])
+async def test_a_question_changes_no_categoria(casa, ana, more):
+    before = await categories(ana)
+    await asks(casa, ana, "nheww, quanto foi em restaurantes?", "save_category", category="Restaurantes", **more)
+    assert "they did not say" in refused(casa) and await categories(ana) == before
+
+
+async def test_a_yes_to_the_name_that_nheww_proposed_is_enough(casa, ana):
+    question = {"question": "Quer que a categoria Restaurantes passe a ser Comida fora, Ana?", "options": ["Sim", "Não"]}
+    await told(casa, ana, "nheww, essa categoria Restaurantes tá estranha", use(("ask_question", question)))
+    asked = (await items(ana))[-1]["id"]
+    casa.llm.queue(use(("save_category", {"category": "Restaurantes", "name": "Comida fora"})), say("-"))
+    await ana.post("/api/conversa", json={"key": "the-answer", "text": "pode ser", "reply_to": asked})
+    await casa.engine.idle()
+    assert "Comida fora" in await categories(ana)
+
+
+@pytest.mark.parametrize(("said", "given", "ok"), [
+    ("a meta da viagem agora é 6 mil", {"amount": 6000, "until": "2027-07-31"}, False),
+    ("a meta da viagem agora é 6 mil", {"amount": 6000, "name": "Europa"}, False),
+    ("a viagem agora é pra julho", {"until": "2027-07-31"}, True),
+    ("a viagem é só daqui a dois anos, e vai custar 6 mil", {"until": "2028-12-01", "amount": 6000}, True),
+    ("a viagem agora é pra Europa", {"name": "Viagem pra Europa"}, True),
+])  # fmt: skip
+async def test_a_meta_changes_in_what_they_said_and_nothing_else(casa, ana, said, given, ok):
+    await asks(casa, ana, "queremos juntar 5 mil pra viagem", "save_meta", name="Viagem", amount=5000)
+    before = await metas(ana)
+    result = await asks(casa, ana, said, "save_meta", meta="Viagem", **given)
+    assert result["ok"] is ok and (await metas(ana) != before) is ok
+
+
+async def test_a_new_meta_has_no_date_that_nobody_said(casa, ana):
+    await asks(casa, ana, "queremos juntar 5 mil pra viagem", "save_meta", name="Viagem", amount=5000, until="2027-07-31")
+    assert "did not say when" in refused(casa) and await metas(ana) == []
+
+
 # --- what waits for a button -----------------------------------------------------------------------------
 
 

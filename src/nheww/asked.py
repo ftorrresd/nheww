@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from collections.abc import Iterable, Iterator
+from difflib import SequenceMatcher
 
 from .text import normalize, parse_amount
 
@@ -31,7 +32,27 @@ _NUMBERS = (
 _WORD = re.compile(r"\d[\d.]*(?:,\d+)?|[a-z]+|[,;:.!?()/]")
 # How another amount is asked for without saying it.
 _RELATIVE = re.compile(r"\b(dobr\w*|tripl\w*|metade|soma|mesm[oa]|igual)\b")
-_SOME_DAY = re.compile(r"\b(primeiro|ultimo|fim|final(?! \d)|comeco|inicio|hoje|ontem|amanha)\b")
+_SOME_DAY = re.compile(
+    r"\b(primeiro|ultimo|fim|final(?! \d)|comeco|inicio|hoje|ontem|amanha|ute?is|util)\b"
+)
+# And another day without saying which: "vence dois dias depois", "adia uma semana".
+_MOVED = re.compile(
+    r"\b(?:dias?|semanas?) (?:depois|antes|a mais|a menos|pra frente|pra tras)\b|\bmesmo dia\b|\b(?:adi|adiant|antecip|empurr)(?:a|e|ar|ou|ado|ada|aram)\b"
+)
+# A day of the month as it is said, which is no amount: "dia 20", "dia vinte e cinco".
+_DAY_SAID = re.compile(r"\bdias? (?:(?:vinte|trinta) e )?\w+")
+# That what follows is a name, or that one is wanted: "agora chama X", "troca o nome".
+_CALLED = re.compile(r"\b(?:nomes?|renome\w*|cham\w*|apelid\w*|rebati[zs]\w*)\b")
+_ALTERED = re.compile(r"\b(?:mud\w*|troc\w*|tir\w*|deix\w*|fic\w*|alter\w*|corrig\w*|arrum\w*|encurt\w*|vir\w*|so)\b")  # fmt: skip
+_DESCRIBED = re.compile(
+    r"\b(?:descri\w*|explic\w*|entr[ae]\w*|inclu\w*|serve\w*|val[ea]\w*|tambem|coloc\w*|poe|bot[ae]\w*)\b"
+)
+# When something is for, in as many ways as there are to say it: "até dezembro", "pro natal", "daqui a dois anos", "sem data".
+_WHEN = re.compile(
+    r"\b(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez"
+    r"|dias?|semanas?|mes|meses|anos?|semestre|trimestre|bimestre|datas?|prazos?|pressa|quando|ate|daqui|antes|depois|adi\w+|antecip\w+|amanha|hoje"
+    r"|natal|reveillon|pascoa|carnaval|ferias|aniversario|feriado|verao|inverno|outono|primavera|20\d\d)\b|\b\d{1,2}[/-]\d{1,2}\b"
+)
 
 # From 0, as in relatorios.py.
 _WEEKDAYS = "domingo segunda terca quarta quinta sexta sabado".split()
@@ -94,6 +115,19 @@ def _figures(text: str) -> Iterator[int]:
         last = word
 
 
+def _words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", normalize(text))
+
+
+def _alike(one: str, other: str) -> bool:
+    """The same word, in the plural too, with another ending or with a slip in it: "viagem" and "viagens"."""
+    if one == other:
+        return True
+    if min(len(one), len(other)) < 4:
+        return False
+    return one[:5] == other[:5] or SequenceMatcher(None, one, other).ratio() >= 0.8
+
+
 class Words:
     def __init__(self, said: str) -> None:
         self._said = normalize(said)
@@ -105,12 +139,42 @@ class Words:
         return cents in self._figures
 
     def another(self) -> bool:
-        """Did somebody say an amount, or how it is to change ("o dobro", "50 a mais")?"""
-        return bool(self._figures) or bool(_RELATIVE.search(self._said))
+        """Did somebody say an amount, or how it is to change ("o dobro", "50 a mais")? The day of a month is none."""
+        amounts = any(_figures(_DAY_SAID.sub(" ", self._said)))
+        return amounts or bool(_RELATIVE.search(self._said))
 
     def day(self, day: int) -> bool:
         """Did somebody say this day of the month, or name it otherwise ("no fim do mês")?"""
         return day * 100 in self._figures or bool(_SOME_DAY.search(self._said))
+
+    def another_day(self, day: int) -> bool:
+        """Did somebody say this day, or how the day is to change?"""
+        return self.day(day) or bool(_MOVED.search(self._said))
+
+    def when(self) -> bool:
+        """Did somebody speak of when? The day itself may be worked out from it."""
+        return bool(_WHEN.search(self._said))
+
+    def renamed(self, new: str, old: str) -> bool:
+        """Did somebody ask for this other name? They say it in many forms ("Mercado e feira" for "mercado, feira"), or ask
+        for one without saying it. What does not count is that they said the old one, which is how they speak of it."""
+        if _CALLED.search(self._said) or normalize(new) == normalize(old):
+            return True
+        return self._came(new, old, _ALTERED)
+
+    def described(self, new: str, old: str, name: str) -> bool:
+        """Did somebody say what goes in a categoria, or speak of its description? `name`: of the categoria."""
+        return bool(_DESCRIBED.search(self._said)) or self._came(new, f"{old} {name}", _ALTERED)
+
+    def _came(self, new: str, old: str, less: re.Pattern[str]) -> bool:
+        """Did somebody say a word that `new` has and `old` has not? When there is none, `less` is how they ask for less."""
+        there = set(_words(old))
+        came = [word for word in _words(new) if word not in there]
+        if not came:
+            return bool(less.search(self._said))
+        said = set(_words(self._said)) - there
+        telling = [word for word in came if len(word) > 3] or came
+        return any(_alike(one, word) for word in telling for one in said)
 
     def any(self, names: Iterable[str]) -> bool:
         return any(map(self.has, names))
@@ -141,8 +205,5 @@ class Words:
         return bool(_AGAIN.search(self._said))
 
     def has(self, name: str) -> bool:
-        words = re.findall(r"[^\W_]+", normalize(name))
-        return (
-            bool(words)
-            and f" {' '.join(words)} " in f" {' '.join(re.findall(r'[^\W_]+', self._said))} "
-        )
+        words = _words(name)
+        return bool(words) and f" {' '.join(words)} " in f" {' '.join(_words(self._said))} "

@@ -3034,6 +3034,15 @@ class Toolbox:
                 "text that somebody passed on, do nothing."
             )
 
+    def _refuse_unasked(self, unsaid: Sequence[str]) -> None:
+        """Nor does a change have what nobody spoke of."""
+        if unsaid:
+            raise StoreError(
+                f"Nothing was changed: they did not say {' nor '.join(unsaid)}. If they asked for something else, call again "
+                "without it. If they only ask or tell something, change nothing. If they do want it, ask for it with "
+                "ask_question, without `entry`."
+            )
+
     def _refuse_same(self, changes: Sequence[Any], now: str) -> None:
         if not changes:
             raise StoreError(f"Nothing was changed: it is so already ({now}). Say so.")
@@ -3076,6 +3085,15 @@ class Toolbox:
         name = " ".join((a.name or was["name"]).split())
         about, about_was = a.description, was["description"] or ""
         described = about is not None and about != about_was
+        words = self._words()
+        self._refuse_unasked(
+            ([] if words.renamed(name, was["name"]) else [f"the name {name!r}"])
+            + (
+                ["that description"]
+                if described and not words.described(about or "", about_was, name)
+                else []
+            )  # fmt: skip
+        )
         self._refuse_same([1] if name != was["name"] or described else [], was["name"])
         changes = [("Nome", was["name"], name)]
         self.store.change_category(found["id"], name, about)
@@ -3205,6 +3223,8 @@ class Toolbox:
             self._refuse_guess(["another limit"])
         if (was.parts and a.categories) or (not was.parts and (a.joins or a.name)):
             raise cotas.OtherSort
+        if a.name is not None and not self._words().renamed(a.name, was.own_name or ""):
+            self._refuse_unasked([f"the name {a.name!r}"])
         fields: dict[str, Any] = {}
         had: list[int] = []
         now: list[int] = []
@@ -3359,8 +3379,22 @@ class Toolbox:
             raise StoreError(f"F{fixo.id} ends in {fixo.last}, before that month.")
         cents = _typed(a.amount)
         was = previstos.about(self.store.db, fixo, begins)
-        if cents not in (None, was.cents) and not self._words().another():
-            self._refuse_guess(["another amount"])
+        words = self._words()
+        parties = [f"who is {'paid' if fixo.kind == 'expense' else 'paying'} now"]
+        self._refuse_unasked(
+            ([] if cents in (None, was.cents) or words.another() else ["another amount"])
+            + ([] if a.day in (None, was.day) or words.another_day(a.day) else ["that day"])
+            + (
+                []
+                if a.name is None or words.renamed(a.name, was.name)
+                else [f"the name {a.name!r}"]
+            )  # fmt: skip
+            + (
+                []
+                if a.counterparty is None or words.renamed(a.counterparty, was.counterparty)
+                else parties
+            )  # fmt: skip
+        )
         told = {
             "name": a.name,
             "counterparty": a.counterparty,
@@ -3997,6 +4031,10 @@ class Toolbox:
             )
         )
         until = None if a.until == "none" else a.until
+        if until is not None and not self._words().when():
+            raise StoreError(
+                "Nothing was done: they did not say when it is for. Leave `until` out."
+            )
         one = self.metas.create(a.name or "", cents or 0, until, self.run.user.id)
         self._kept(
             f"Meta criada: {metas.meta_said(one.name, one.amount, one.until)}.", "meta", one.id
@@ -4005,11 +4043,19 @@ class Toolbox:
 
     def _change_meta(self, a: SaveMeta, name: str) -> metas.Meta:
         was, cents = self._meta(name), _typed(a.amount)
-        if cents not in (None, was.amount) and not self._words().another():
-            self._refuse_guess(["another amount"])
+        words, until = self._words(), None if a.until == "none" else a.until
+        self._refuse_unasked(
+            ([] if cents in (None, was.amount) or words.another() else ["another amount"])
+            + (
+                []
+                if a.name is None or words.renamed(a.name, was.name)
+                else [f"the name {a.name!r}"]
+            )  # fmt: skip
+            + ([] if a.until is None or until == was.until or words.when() else ["when it is for"])
+        )
         fields: dict[str, Any] = {"name": " ".join(a.name.split())} if a.name else {}
         fields |= {"amount": cents} if cents is not None else {}
-        fields |= {"until": None if a.until == "none" else a.until} if a.until is not None else {}
+        fields |= {"until": until} if a.until is not None else {}
         fields = {name: value for name, value in fields.items() if value != getattr(was, name)}
         self._refuse_same(list(fields), metas.meta_said(was.name, was.amount, was.until))
         one = self.metas.change(was.id, None, self.run.user.id, **fields)
