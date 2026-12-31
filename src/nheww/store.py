@@ -55,13 +55,13 @@ LEFT JOIN contas a ON a.id = t.conta_id
 LEFT JOIN contas b ON b.id = t.to_conta_id
 """
 
+# What says of a lançamento that it is excluded, which goes together.
+OUT = frozenset(("status", "excluded_at", "excluded_in"))
+
 # Columns update_transaction may set directly. When an entry happened is changed through its
 # `day` and `time` arguments instead, which keep occurred_at and occurred_on in step, and its
 # counterparty and category through `counterparty` and `category`, names, which are looked up or
 # created.
-# What says of a lançamento that it is excluded, which goes together.
-OUT = frozenset(("status", "excluded_at", "excluded_in"))
-
 _TX_COLUMNS = (
     "kind",
     "amount",
