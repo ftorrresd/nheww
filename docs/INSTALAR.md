@@ -134,7 +134,9 @@ Para deixar alguma coisa de fora, escreva junto com o arquivo, como "ignora as c
 fatura ainda está aberta, pode mandar assim mesmo e mandar a fechada depois: nada fica repetido. O pagamento que aparece no extrato da conta não conta como gasto.
 Se faltar a fatura que ele pagou, o nheww pede.
 
-As parcelas de compras que ninguém contou entram no total da fatura, mas ainda não viram lançamentos.
+Uma parcela na fatura ("3/10") é da compra que vocês contaram. Se ninguém contou a compra, o nheww registra essa parcela e as que
+ainda vêm, cada uma no seu mês. As anteriores entram se vocês mandarem as faturas delas. Quando uma parcela esperada não vem na
+fatura fechada, ele pergunta o que aconteceu.
 
 Se você escrever uma pergunta junto com o arquivo, como "quanto
 saiu neste extrato?", ele só responde.

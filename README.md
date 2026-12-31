@@ -516,7 +516,8 @@ with how far it has read, and then the conta, the days and how many movimentos t
 - **Send the open one** whenever you like, and the closed one later: nothing is there twice, and the closed one counts.
 - **Paying it** is one transfer, also when it is on the extrato of the conta and on the next fatura. Paid in part, the page says how much is missing. When the extrato has the payment of a fatura that you did not send, nheww asks for it.
 - **Juros, multa, IOF and the yearly fee** are spending. A purchase in another currency counts in reais. An estorno is an estorno, and leads to its purchase when there is only one it can be of.
-- **Parcelas** of a purchase that nobody told are in the total and are listed on the page, but are not registered yet.
+- **Parcelas.** "3/10" on the fatura is the third parcela of the purchase you told, also when the bank calls the shop something else. Of a purchase that nobody told, that parcela and those after it are registered, each in its month, so the coming months already
+  count them; an earlier one enters when you send its fatura. The amount on the fatura is the one of that parcela. When a parcela that was expected is not on the closed fatura, nheww asks what happened: it is still to come, it was paid before, or the purchase was cancelled.
 
 ## What is kept, and for how long
 
@@ -797,6 +798,7 @@ src/nheww/
   contas.py      the accounts at banks           banks.py  the banks, and their names
   cartoes.py     the credit cards, and what is on each fatura     faturas.py  the ones that the bank gave
   paying.py      the payment of a fatura        refunding.py  which purchase an estorno is of
+  inparcelas.py  the parcelas on a fatura, and the ones that did not come
   cardfile.py, cardwords.py   how banks write a fatura
   metas.py       what the casa saves for, and the money put into it and taken out
   exclusion.py   what a person excludes, and what is erased 30 days later

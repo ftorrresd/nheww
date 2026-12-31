@@ -1620,7 +1620,7 @@ view of it, with the number of its first parcela and the sum of those that are n
 whether it shows the whole purchase or one parcela (`messages.whole`). A search finds a purchase once, by
 the parcela of now.
 
-**Faturas.** A line "3/10" is recorded as the third parcela and its amount, alone. If the ledger has
+**Faturas in the conversa.** This is of a photo or a document that nheww reads as it reads any other; one that goes through a conferência is compared by `inparcelas.py`. A line "3/10" is recorded as the third parcela and its amount, alone. If the ledger has
 a purchase of the same counterparty, in as many parcelas of the same amount (but for the cents of the
 first), begun within 31 days of what this line implies, and without this parcela, the line joins it: that is how
 the next fatura's line becomes the next parcela. If the purchase has that parcela already, the line is a
@@ -2139,6 +2139,7 @@ A fatura that somebody sends (#82) is an extrato of its cartão: it goes through
 | Which month it is, its days, what is on it, what is not there | `faturas.py` |
 | Its payment | `paying.py` |
 | Which purchase an estorno is of | `refunding.py` |
+| Which purchase a parcela is of, and the ones that did not come | `inparcelas.py` |
 
 - **Nothing of it is kept twice.** The row of the extrato has the cartão, the month, the total and the days (`extratos.cartao_id`, `month`, `closing_cents`, `closes`, `due`). What is on the fatura is what its movimentos
   are. Undone, or taken out, it is not there, and the fatura is worked out from the days of the cartão again.
@@ -2156,7 +2157,30 @@ A fatura that somebody sends (#82) is an extrato of its cartão: it goes through
   otherwise people say. Without the fatura it pays, the conferência asks for the file, on its item and its page, until it comes: worked out each time (`paying.missing`), so nothing is kept of having asked.
 - **Juros, multa, IOF and the yearly fee** are gastos of the bank, each a lançamento of its own. A purchase in another currency counts in reais; the line with the exchange rate is no charge.
 - **An estorno** is linked with its purchase (`transactions.refund_of`) when there is only one it can be: the same shop, not more than was paid, on this fatura or an earlier one. With two it is linked with none.
-- **Parcelas** ("3/10") of a purchase that nobody told are in the sum, are listed apart (`later`), and are neither recorded nor asked about: that is #83.
+- **Parcelas** ("3/10"): see "Parcelas on the bank's fatura" below.
+
+### Parcelas on the bank's fatura
+
+`inparcelas.py` has the rules (#83), and `Store.arrange` writes what comes of them.
+
+- **When.** Most banks print the day of the purchase beside each parcela, some the day of the parcela, some the first day of the fatura. What counts is the fatura it is on: the first parcela was on the one so many months before, and
+  the purchase begins on the day that puts it there (`begins`). A day printed without its year is of the year that puts the parcela on this fatura (`cardfile.with_cards`).
+  Where the bank prints the first day of the fatura, the day of the purchase is not known: a purchase that was told is compared by the fatura of its first parcela, and keeps the day that was told.
+- **"04/06"** beside a purchase of 4 June is its day on the fatura of June, and its fourth parcela on the one of September. Where both can be (a first parcela "01/12" bought on 1 December), it is read as the day: one purchase, without the parcelas to come.
+- **Which purchase.** One in as many parcelas, of that cartão or of none, that has this parcela on this fatura or on the one beside it, and has it on no other. It surely is with the same shop and nearly the same amount (10%, or R$ 5,00: juros). With another
+  name for the shop, only with the same amount but for the cents that do not divide, on the fatura expected, bought within three days, and when no other fits. The rest goes to the model, which sees "installment 3 of 10", and to people.
+- **Each parcela is one line,** so two equal purchases stay two, told or not. The number is taken out of the names that the model gives. A purchase that the bank printed with another day is another one.
+- **The amount** on the fatura is the one of that parcela, and the others are not divided again. The cents of the others are put right by their own faturas.
+- **When nobody told it,** that parcela and those after it are recorded, with that amount. The earlier ones are not known: the details of the purchase say so, and each comes with its own fatura. Of one purchase on several faturas
+  of a conferência, only the earliest parcela is asked about; the others wait for its answer (`leader`).
+- **Told in another way.** The whole amount told as one purchase at that shop is divided. One parcela told alone, or another number of parcelas, is always asked about, whatever the model says. A lançamento that is what a fixo came to stays one, because the fixo tells the next.
+- **One that did not come** (`not_come`). On a closed fatura that was read whole, with a right sum and nothing left to answer, a parcela that was expected and is not there is asked about. Until then it counts where it was. "Ainda vai vir" moves it and those after it one
+  month, and the next fatura without it asks again. "Já foi paga antes" asks whether it was that one or all that were left, and on which fatura: one that was sent has the money already, so they are excluded; to one that was not they are moved. "A compra foi cancelada" excludes them.
+  Only a tap answers, because it is a person who excludes. A first parcela bought in the last three days before the closing is not asked about.
+- **Paid at once.** A line such as "ANTECIPACAO DE PARCELAS" that costs 60% to 100% of what was left of a purchase is asked about. Yes: the first of those parcelas takes its day and amount, and the others are excluded.
+- **Estornos.** All of the purchase at once, also what was not charged yet, one parcela a month, or a part of it: linked with the purchase, or with that parcela, by the rules above. The parcelas to come stay until somebody says that the purchase was cancelled.
+- **Undone,** the parcelas it added go, those to come included. When another conferência has one of them, those from the first it has on stay, as if only that fatura had been sent.
+- **Excluded stays out:** the line of a parcela that a person excluded brings nothing back.
 
 ### Metas
 
@@ -2647,6 +2671,7 @@ a border, and a dashed one when it is only expected.
 | `pages_read` | What the model read of the scanned pages of a PDF, until all the files of its message are read. |
 | `document_lines` | The lines of a document too long for one run: place, text, what became of each, and the entry it is. |
 | `conferencias` | One conferência: its item in the conversa, its step, who ended it, who undid it, when it last had an answer, and what was told of it. One at most is not `finished`. |
+| `not_come` | The parcelas that were expected on a closed fatura and are not on it, and what somebody said of each. |
 | `stayed` | The lançamentos that undoing a conferência left as they were, and why. |
 | `extratos` | Each extrato of it, or fatura: the file, while there is one, the conta or the cartão, the days, of a fatura its month, when it closed, when it is due and whether it was still open, both balances, how many rows could not be read, and which parts of the file were not (`missed`). |
 | `readings` | A file that is being read into an extrato: what is known of it, what is asked about it, and what the first reading gave. Gone when it has become one. |
@@ -3870,7 +3895,7 @@ Not verified:
 - The first step can be wrong about the thread, too. A message taken for a continuation is handled inside that thread; a
   message taken for a new subject leaves its question unanswered.
 - During a credit hold the database is polled every minute.
-- Two equal purchases in parcelas of the same shop, amount and month, read from faturas, are told apart only
+- Two equal purchases in parcelas of the same shop, amount and month, of a fatura that is read in the conversa and not compared, are told apart only
   by the parcela: a line joins the older one that lacks it.
 - A parcela that the shop charges with other cents than the program's division joins its purchase all the
   same; the amount of the line is the one kept.
