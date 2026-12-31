@@ -6,6 +6,7 @@ import { Calling, useCalling } from "./calling";
 import type { Chat } from "./chat";
 import { Icon } from "./icons";
 import { brief, lookOf } from "./quote";
+import { useRecalling } from "./recalling";
 
 const LONGEST = 10_000; // LONGEST_MESSAGE in web/wire.py
 
@@ -31,6 +32,7 @@ export function Writing({ chat, field, onWrite }: Props) {
   const recording = recorder.phase !== "idle";
 
   function put(next: string) {
+    recalling.forget();
     setText(next);
     setError("");
     recorder.forgetWhatWasSaid();
@@ -42,7 +44,8 @@ export function Writing({ chat, field, onWrite }: Props) {
     put(next);
     if (next.trim() && chat.connected) chat.mineDoing.tells("writing");
   }
-  const calling = useCalling(chat, field, text, write);
+  const recalling = useRecalling(chat, field, text, put);
+  const calling = useCalling(chat, field, text, write, recalling.brought);
 
   // As high as its text, up to what the style sheet allows.
   useLayoutEffect(() => {
@@ -54,6 +57,7 @@ export function Writing({ chat, field, onWrite }: Props) {
   // A message the program did not accept.
   useLayoutEffect(() => {
     if (!chat.returned) return;
+    recalling.forget();
     setText(chat.kept.draft);
     setError(chat.returned.error);
   }, [chat.returned]);
@@ -79,6 +83,7 @@ export function Writing({ chat, field, onWrite }: Props) {
 
   function key(event: KeyboardEvent) {
     if (calling.key(event, hasMouse.matches)) return;
+    if (hasMouse.matches && recalling.key(event)) return;
     if (event.key === "Escape" && !event.isComposing && quoted) dropReply();
     // While an accent or a word is being composed, Enter belongs to that.
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || !hasMouse.matches) return;

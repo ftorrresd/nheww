@@ -53,6 +53,7 @@ import type {
   MetaOutdated,
   Metas,
   MetaSeen,
+  Mine,
   NewAtalho,
   NewCartao,
   NewConta,
@@ -215,6 +216,9 @@ export const newer = (after: number) =>
 /** The messages before and after one of them, which is there as well. */
 export const around = (place: number) =>
   read<Around>(ask("GET", `/api/conversa/around?place=${place}`, undefined, soon()));
+/** What this person wrote before a place. */
+export const mine = (before: number) =>
+  read<Mine>(ask("GET", `/api/conversa/mine?before=${before}`, undefined, soon()));
 /** What has these words. In the body: an address is something a server may write down. */
 export const find = (sent: Find) =>
   read<Finds>(ask("POST", "/api/conversa/search", sent, soon()));

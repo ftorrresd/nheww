@@ -394,6 +394,24 @@ chosen name with `aria-activedescendant`. On a computer Enter picks while the li
 unless the arrows of a keyboard were used. The people come with every event of the live feed, so whoever joins the casa is there within
 15 seconds, and the names are on the device without a connection.
 
+**Bringing back what one sent** (`web/src/recalling.ts`), at a computer, where Enter sends. The up arrow in an empty field brings
+the last message the person sent, and one further back at each press; the down arrow comes forward, until the field is
+empty again. Sent, it is a new message.
+
+- **Which ones.** The person's own that have words, from any aparelho, and what still waits here to be sent. Deleted ones are left
+  out. Of a message with files only its words come, and of an audio the words that were heard.
+- **Older ones** than the app has loaded are fetched 20 at a time (`GET /api/conversa/mine?before=N`), which gives each person
+  only their own. The pages of the conversa would bring what everybody said in between, and all ten years of it
+  to somebody who never wrote. They are in memory only, and the messages on the screen stay as they are. Without a
+  connection it goes as far back as the aparelho has, and says why it stops.
+- **Whose the arrows are.** With something in the field that the arrow did not bring, or that was changed since, they move the
+  cursor. In a text that was brought they do so too, until the cursor is in its first line, or its last. These are the
+  lines on the screen, where a long one is several: a field does not tell them, so its text is laid out once more, out of sight.
+- **The list of names** has its arrows first. A text that was brought opens none until it is changed, or a name at its end
+  would take the arrows and Enter.
+- **What stays.** The reply that was chosen and the files that wait. What was brought is kept as the draft, as anything in the field is;
+  after the page is loaded again it is a draft like any other.
+
 **The tables in nheww's answers** (`web/src/tables.tsx`). The model writes light HTML, and the app gets
 only text, with the lines that were in a `<pre>` (`blocks`). It aligns with spaces, badly, and the app's letters have
 different widths anyway, so the app takes the figures at the end of each line for columns, however many
