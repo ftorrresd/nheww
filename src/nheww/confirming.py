@@ -305,9 +305,9 @@ def match(
     def resembles(one: Previsto) -> bool:
         if abs(one.day - day) > NEAR:
             return False
-        # A payment that is told has the one that nheww chose, and the fixo may have more.
+        # A payment that is told has the one that nheww chose, or more that somebody named, and so has the fixo.
         same = filing.same(one.categories, categories) or (
-            bool(categories) and set(categories) <= set(one.categories)
+            bool(categories and one.categories) and filing.within(one.categories, categories)
         )
         same_amount = one.cents == cents and same
         return f" {normalize(one.name)} " in about or (same_amount and not one.estimate)

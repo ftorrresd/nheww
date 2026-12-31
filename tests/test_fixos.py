@@ -411,6 +411,31 @@ async def test_whoever_makes_a_fixo_of_what_was_paid_this_month_already_is_not_a
     assert (await expected(ana, "2026-12"))[0][1] == "confirmed"
 
 
+async def paid_on_the_first(casa, *categories: str) -> None:
+    await casa.store.insert_transaction(
+        kind="expense", amount=2400, currency="BRL", occurred_at=casa.now, description="Dezembro",
+        counterparty="Imobiliária Sol", method="pix", user_id=1, category_ids=[(await casa.store.resolve_category(one))[0] for one in categories], created_by=1,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("payments", "of", "state"),
+    [
+        ([["Casa"]], ["Casa", "Mercado"], "confirmed"),  # one of the two has a categoria more
+        ([["Casa", "Mercado"]], ["Casa"], "confirmed"),
+        ([["Casa", "Mercado"], ["Casa"]], ["Casa"], "confirmed"),  # and the one that has the same comes first
+        ([["Casa"], ["Mercado"]], ["Casa", "Mercado"], "waiting"),  # it may be either
+        ([["Lazer"]], ["Casa", "Mercado"], "waiting"),
+    ],
+)
+async def test_what_was_paid_already_may_have_a_categoria_more_or_less(casa, ana, payments, of, state):
+    for each in payments:
+        await paid_on_the_first(casa, *each)
+    answer = await ana.post("/api/fixos", json=filed(RENT) | {"categories": of})
+    assert answer.status_code == 200
+    assert (await expected(ana, "2026-12"))[0][1] == state
+
+
 async def test_a_categoria_that_is_merged_takes_its_fixos_along(casa, ana):
     await make(ana)
     ids = {one["name"]: one for one in (await ana.get("/api/categories")).json()["categories"]}
@@ -667,6 +692,15 @@ async def test_when_it_is_not_certain_nheww_asks(casa, ana, day, paid):
     await casa.engine.idle()
     assert len(await ledger(casa)) == 1
     assert (await expected(ana, "2026-12"))[0][1] == "confirmed"
+
+
+async def test_it_is_asked_about_also_with_a_categoria_more_and_the_shop_by_another_name(casa, ana):
+    await make(ana)
+    await go_to(casa, "2026-12-05")
+    other = PAID | {"counterparty": "Sol Imóveis", "description": "Mensalidade", "category": "Casa", "more_categories": ["Mercado"]}
+    question = {"question": "É o aluguel previsto, Ana?", "entry": other}
+    await told(casa, ana, "2.400 pra Sol Imóveis, de casa e mercado", use(("record_transaction", other)), use(("ask_question", question)))
+    assert casa.llm.tool_results()[-1]["status"] == "possible_previsto" and await ledger(casa) == []
 
 
 async def test_it_is_not_the_previsto_because_the_model_says_so(casa, ana):

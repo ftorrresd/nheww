@@ -154,7 +154,8 @@ def _find_paid(store: Store, number: int, month: str, person: int) -> None:
         one.day - NEAR,
         one.day + NEAR,
     )
-    found = [row for row in found if filing.same(row["category_ids"], one.category_ids)]
+    same = [row for row in found if filing.same(row["category_ids"], one.category_ids)]
+    found = same or [row for row in found if filing.within(row["category_ids"], one.category_ids)]
     if len(found) == 1:
         settle(store, one, found[0]["id"], found[0]["created_by"] or person)
 
