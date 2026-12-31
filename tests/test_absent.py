@@ -444,3 +444,22 @@ async def test_phones_are_told_that_some_are_not_there(casa, ana):
     await post(ana, f"{seen['conferencia']['id']}/end", 200)
     await casa.notify()
     assert browser.told[-1] == ("nheww", "A conferência do extrato terminou, com 2 movimentações conferidas.")
+
+
+@pytest.mark.parametrize("first", [0, 1])
+async def test_two_conferencias_that_moved_the_same_one_are_undone_in_any_order(casa, ana, first):
+    """What the second did is as it was until it is undone too, and then all is as before both."""
+    mine, other = await conta(ana), await lua(ana)
+    cartao = await lua_azul(ana)
+    dinner = await tell(casa, "2026-11-10", "120", "Cantina Lua", conta=mine)
+    before = await ledger(casa, ana)
+    seen = [await checked(casa, ana, nubank())]
+    await answers(ana, seen[0], "move", dinner, to=-cartao["id"])
+    seen += [await checked(casa, ana, the_fatura(("12", "300.00", "Pagamento recebido")), key="2")]
+    assert absent(seen[1]) == [dinner]
+    await answers(ana, seen[1], "move", dinner, to=other)
+    await undo(ana, seen[first])
+    now = await entry(ana, dinner)
+    assert (now["conta_id"], now["method_code"]) == ((other, "unknown") if first == 0 else (None, "credit_card"))
+    await undo(ana, seen[1 - first])
+    assert await ledger(casa, ana) == before

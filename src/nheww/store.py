@@ -1706,6 +1706,7 @@ class Store:
                     or self.db.value(f"SELECT 1 FROM {refers[c]} WHERE id = ?1", was)
                 )
             }
+            back = self._not_since(one, back)
             if not back.keys() >= (OUT & one["before"].keys()):
                 # Brought back since, and perhaps excluded again: that is one thing, and stays whole.
                 back = {c: was for c, was in back.items() if c not in OUT}
@@ -1722,6 +1723,27 @@ class Store:
         ]
         self.keep_change(tx_id, "desfeito", by, None, fields, whole=whole, conferencia=conferencia)
         self.entries_changed("id = ?1", tx_id)
+
+    def _not_since(self, one: Mapping[str, Any], back: dict[str, Any]) -> dict[str, Any]:
+        """What of a row goes back now. A later conferência may have written the same columns: that stays, and it goes back to this when that one is undone too."""
+        for row in self.db.rows(
+            "SELECT id, touched FROM entry_changes WHERE id > ?1 AND touched IS NOT NULL AND conferencia_id <>"
+            " (SELECT conferencia_id FROM entry_changes WHERE id = ?1) AND EXISTS (SELECT 1 FROM json_each(touched) j"
+            " WHERE j.value ->> 'table' = ?2 AND j.value ->> 'id' = ?3) ORDER BY id",
+            one["change"],
+            one["table"],
+            one["id"],
+        ):
+            for later in row["touched"]:
+                if (later["table"], later["id"]) != (one["table"], one["id"]) or not later["before"]:  # fmt: skip
+                    continue
+                both = later["before"].keys() & one["before"].keys()
+                theirs = {c for c in both if later["before"][c] == one["after"][c]}
+                later["before"] |= {c: one["before"][c] for c in theirs}
+                back = {c: was for c, was in back.items() if c not in both}
+                if theirs:
+                    self.db.run("UPDATE entry_changes SET touched = ?2 WHERE id = ?1", row["id"], row["touched"])  # fmt: skip
+        return back
 
     def category_moved(self, source: int, target: int) -> None:
         """What a conferência took from a categoria goes back to the one that has the others now."""

@@ -149,7 +149,7 @@ def undo(store: Store, number: int, device: Device) -> None:
         for change in plan.undone:
             its = _entries_of(db, change)
             if not (plan.added | plan.excluded).issuperset(its):
-                writes[its[0], change["purchase_id"] is not None] += change["touched"]
+                writes[its[0], change["purchase_id"] is not None] += [one | {"change": change["id"]} for one in change["touched"]]  # fmt: skip
         for (entry, whole), touched in writes.items():
             store.put_back(entry, touched, person, number, whole=whole)
         for entry in sorted(plan.added):
