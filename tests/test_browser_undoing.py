@@ -156,6 +156,7 @@ async def test_the_button_says_until_when_and_then_is_gone(november, new_page):
     november.llm.settles = [lambda there: [is_entry(there["SABOR MINEIRO"], LUNCH)]]
     await button(item(page), "Pode conferir").click()
     await item(page).get_by_role("link", name=re.compile("^Ver")).click()
+    await button(page, "Manter todos").click()  # what was told and is not there: the last thing it asks
     await expect(page.get_by_text("Dá para desfazer até 11 de janeiro de 2027.")).to_be_visible()
     await shot(page, "until", PHONE, "light")
     november.db.run("UPDATE conferencias SET ended_at = ?1", november.now - timedelta(days=40))

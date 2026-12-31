@@ -254,8 +254,13 @@ async def test_one_question_after_the_other_in_the_conversa(november, new_page):
     await expect(one).to_contain_text("Pergunta 2 de 2")
     await button(one, "Outra categoria").click()
     await button(one, "Educação").click()
-    await expect(one).to_contain_text("Tudo conferido: 4 incluídos.")
+    await expect(one).to_contain_text("4 incluídos.")
     await expect(one.locator(".question")).to_have_count(0)
+    # What was told in november and is not there comes after the questions, and then it is over.
+    await expect(one).to_contain_text("4 lançamentos de vocês não estão no extrato.")
+    await one.get_by_role("link", name="Ver quais são").click()
+    await button(page, "Manter todos").click()
+    await expect(page.get_by_role("status").filter(has_text="Tudo conferido")).to_have_text("Tudo conferido: 4 incluídos.")
 
 
 async def test_answers_in_words_in_the_conversa_and_on_the_page(november, new_page):
@@ -346,6 +351,7 @@ async def test_a_doubt_is_completed_or_left_out_on_its_page(november, new_page):
     await page.wait_for_timeout(700)
     await button(asked(page).first, "Não registrar").click()
     await expect(part(page, "Ficaram de fora").locator(".message")).to_contain_text("LIVRARIA SOL")
+    await button(page, "Manter todos").click()
     await expect(page.get_by_role("status").filter(has_text="Tudo conferido")).to_have_text("Tudo conferido: 1 incluído, 1 ficou de fora.")
 
 
