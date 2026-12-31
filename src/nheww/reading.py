@@ -47,7 +47,7 @@ from .one_call import Spent
 from .perception import PerceptionError, ReadBefore, perceive, read_lines
 from .places import Place
 from .printed import Year
-from .recognising import Proposed, hidden, hidden_in_cells, made_in
+from .recognising import Proposed, hidden, hidden_in_cells, made_in, without_numbers
 from .store import Store
 from .text import fmt_cents
 
@@ -141,7 +141,8 @@ class Readings:
             if row["sure"]:
                 raise Settled
             self._store.take_for(row["attachment_id"], "other")
-            self._kept.leave_reading(number, "✅ Certo, não é um extrato.")
+            what = "uma fatura" if _is_fatura(row) else "um extrato"
+            self._kept.leave_reading(number, f"✅ Certo, não é {what}.")
             return self._store.work_again(row["attachment_id"])
 
     def is_of(self, number: int, conta: int | None) -> None:
@@ -531,7 +532,9 @@ class Readings:
         whose = _whose(row)
         if row["left_out"] is None or whose is None:
             return
-        extrato, month = Extrato.of_kept(row["extrato"]), None
+        # Its conta may be registered only since the file was read.
+        extrato = without_numbers(Extrato.of_kept(row["extrato"]), Contas(self._store).all())
+        month = None
         if _is_fatura(row):
             extrato, month = self._of_month(row, extrato)
         attachment = row["attachment_id"]

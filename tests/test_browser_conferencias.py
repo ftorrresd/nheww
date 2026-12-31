@@ -261,6 +261,12 @@ async def test_one_question_after_the_other_in_the_conversa(november, new_page):
     await one.get_by_role("link", name="Ver quais são").click()
     await button(page, "Manter todos").click()
     await expect(page.get_by_role("status").filter(has_text="Tudo conferido")).to_have_text("Tudo conferido: 4 incluídos.")
+    await button(page, "Desfazer conferência").click()
+    await button(page.get_by_role("alertdialog"), "Desfazer").click()
+    await expect(page.locator(".painel .conferencia")).to_contain_text("Desfeita por Ana")
+    await page.goto(page.url.split("#")[0] + "#")
+    await expect(one).to_contain_text("Desfeita por Ana")
+    await expect(one).not_to_contain_text("Registrado")
 
 
 async def test_answers_in_words_in_the_conversa_and_on_the_page(november, new_page):

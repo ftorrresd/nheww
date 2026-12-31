@@ -8,9 +8,10 @@ from datetime import date
 
 import pytest
 
-from nheww.contas import is_in
+from nheww.contas import Conta, Given, is_in
 from nheww.extrato import Extrato, Movimento, balance, masked
 from nheww.ofx import extratos, is_cut, is_ofx
+from nheww.recognising import hidden
 from tests.extratos import ofx
 
 LUNCH = ("05", "-45.00", "Compra no débito - SABOR MINEIRO", "a1")
@@ -107,10 +108,69 @@ def test_a_cartao_says_that_it_is_one():
     ("SABOR MINEIRO 12.345.678/0001-95", "SABOR MINEIRO 12.345.678/0001-95"),  # a CNPJ is of a company
     ("RECARGA 11987654321", "RECARGA 11987654321"),
     ("SABOR MINEIRO 05/03", "SABOR MINEIRO 05/03"),
+    # A CPF in every way that banks write it.
+    ("PIX 123456789-09 RONALDA", "PIX •••.456.789-•• RONALDA"),
+    ("PIX 123456789/09", "PIX •••.456.789-••"),
+    ("CPF: 123 456 789 09", "CPF: •••.456.789-••"),
+    ("PIX 123 456 789-09 RONALDA", "PIX •••.456.789-•• RONALDA"),
+    ("CPF 012345678909", "CPF •••.456.789-••"),
+    ("PIX 0012345678909", "PIX •••.456.789-••"),
+    ("PIX 000123456789-09", "PIX •••.456.789-••"),
+    ("PIX DES 12345678909 05/11", "PIX DES •••.456.789-•• 05/11"),
+    ("CPF 98712345600 RONALDA", "CPF •••.123.456-•• RONALDA"),  # the word says it, whatever its last digits are
+    ("CPF 1234567890", "CPF •••.345.678-••"),  # a spreadsheet took the zero in front of it
+    # The number of a conta, after each word for one.
+    ("TED AG 0001 CTA 1234567-8 BRUNO", "TED AG 0001 CTA •••5678 BRUNO"),
+    ("Cta. 98765-4", "Cta. •••7654"),
+    ("Transf conta poupança 98765-4", "Transf conta poupança •••7654"),
+    ("CONTA POUPANCA: 98765-4", "CONTA POUPANCA: •••7654"),
+    ("Poupança 98765-4", "Poupança •••7654"),
+    ("TED 260 0001 1234567-8 BRUNO", "TED 260 0001 •••5678 BRUNO"),
 ])  # fmt: skip
 def test_what_is_kept_of_the_words_of_a_bank(text, stored):
     assert masked(text) == stored
     assert one(ofx(("05", "-45.00", text))).movimentos[0].text == stored
+
+
+@pytest.mark.parametrize("text", [
+    "BANCO DO BRASIL 00000000000191", "BANCO DO BRASIL 00.000.000/0001-91", "CPF/CNPJ 12345678000195", "CPF/CNPJ: 01.234.567/0001-95", "SABOR MINEIRO 12 345 678 0001 95",
+    "Compra 3/10 LOJA LUA", "PARC 03/10 LOJA LUA 45,90", "DOC 123456 05/11", "Pix R$ 1.234.567,89 RONALDA", "TED 123.456.789,09", "CONTA DE LUZ 11/2026", "Conta 05/03", "Conta 05.11",
+    "DEB CTA 05.11.2026", "DEB CTA 1.234,56", "Conta corrente 45,90", "POUPANCA 05/11 45,90", "Rendimento poupança 1.234,56", "RECARGA 11 98765-4321", "LOJA 24 HORAS", "NF 123456789 10/12",
+    "TED 05/11 1500", "Edifício Conta Nova 2 PIX 80",
+])  # fmt: skip
+def test_what_is_no_number_of_a_person_stays(text):
+    assert masked(text) == text
+
+
+NUBANK = Conta(1, 1, None, Given("Nubank da Ana", "Nubank", "checking", (1,), "0001", "1234567-8"), ())
+OF_BRUNO = Conta(2, 1, None, Given("Lua do Bruno", "Banco Lua", "checking", (2,), "4321", "7654321-0"), ())
+
+
+@pytest.mark.parametrize(("text", "shown"), [
+    ("TED 4321 7654321-0 FAVORECIDO", "TED ••• •••3210 FAVORECIDO"),
+    ("TED 999 4321 7654321-0", "TED 999 ••• •••3210"),
+    ("PIX 4321/7654321-0 BRUNO", "PIX •••3210 BRUNO"),
+    ("PIX 43217654321-0 BRUNO", "PIX •••3210 BRUNO"),
+    ("PIX 4321 76543210, BRUNO", "PIX ••• •••3210, BRUNO"),
+    ("AG 4321 CTA 7654321-0", "AG ••• CTA •••3210"),
+    ("AGENCIA: 4321 CONTA CORRENTE: 007654321-0", "AGENCIA: ••• CONTA CORRENTE: •••3210"),
+    ("CONTA 7654321-0 AG 4321", "CONTA •••3210 AG •••"),
+    ("Transf 7654321 4321", "Transf •••4321 •••"),
+    ("SAQUE AG4321 05/11", "SAQUE AG••• 05/11"),
+    ("TED 1 1234567-8 ANA", "TED ••• •••5678 ANA"),
+    # An equal number that is something else.
+    ("LOJA 4321 COMPRA 45,00", "LOJA 4321 COMPRA 45,00"),
+    ("PEDIDO 4321 PIX 1 DE 10", "PEDIDO 4321 PIX 1 DE 10"),
+    ("PIX R$ 4.321,00 RONALDA", "PIX R$ 4.321,00 RONALDA"),
+    ("PIX 7654321,00 RONALDA", "PIX 7654321,00 RONALDA"),
+    ("AG 9999 CTA 05/11", "AG 9999 CTA 05/11"),
+    ("LOJA LUA 3/10", "LOJA LUA 3/10"),
+    ("Pix 12.345.678/0001-95", "Pix 12.345.678/0001-95"),
+])  # fmt: skip
+def test_what_is_shown_of_a_conta_of_the_casa(text, shown):
+    """Its last four digits and nothing of its agência, wherever they stand."""
+    assert hidden(text, [NUBANK, OF_BRUNO]) == shown
+    assert hidden(shown, [NUBANK, OF_BRUNO]) == shown
 
 
 @pytest.mark.parametrize(("agency", "number", "their_agency", "theirs", "is_it"), [

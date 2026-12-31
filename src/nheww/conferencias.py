@@ -54,11 +54,11 @@ Why = Literal[
 SILENCE = timedelta(days=3)  # without an answer, and it ends by itself
 PATIENCE = timedelta(minutes=10)  # without another file, and it begins by itself
 
-WITHDRAWN = "A mensagem com o extrato foi apagada, e a conferência também."
+WITHDRAWN = "A mensagem com o arquivo foi apagada, e a conferência também."
 DISCARDED = "descartou esta conferência. Nada mudou nos lançamentos."
-JOINED = "✅ Este extrato entrou na conferência que já está aberta."
-SILENT = "Ninguém respondeu em três dias, e deixei este extrato de lado. Se ainda quiser conferir, envie de novo."
-LEFT = "⚠️ A conferência terminou sem {}, que {}. Se quiser conferir esse extrato, envie de novo."
+JOINED = "✅ Este arquivo entrou na conferência que já está aberta."
+SILENT = "Ninguém respondeu em três dias, e deixei este arquivo de lado. Se ainda quiser conferir, envie de novo."
+LEFT = "⚠️ A conferência terminou sem {}, que {}. Se quiser conferir esse arquivo, envie de novo."
 STILL_READ, STILL_ASKED = "eu ainda estava lendo", "ainda esperava uma resposta de vocês"
 
 
@@ -219,6 +219,7 @@ class Seen:
     before: Mapping[str, str]  # of a corrected one, what was not right: "amount", "date"
     after: Mapping[str, str]
     doubt: int | None  # the pending lançamento, while it waits for a person
+    asked_there: bool  # a later conferência has it as well, and asks about it in place of this one
     left_out: bool  # what was written with the extrato said to leave it out
     isnt: frozenset[int] = frozenset()  # as in Waiting
     held: bool = False  # its extrato is
@@ -271,7 +272,7 @@ def movimentos(db: Database, number: int, *, held: bool = False) -> list[Seen]:
         for row in db.rows(
             f"SELECT m.*, {WHOSE}, e.held, e.month, c.movimento_id AS settled, t.id AS entry, h.done, h.fields,"
             " CASE WHEN h.done = 'registrado' AND h.purchase_id IS NOT NULL THEN json_array_length(h.touched) - 1 ELSE 0 END AS follow,"
-            " p.id AS pending, p.status AS pending_status, p.not_these, f.undone_at, s.id AS saving, COALESCE(c.adds_up, 0) AS adds_up,"
+            " p.id AS pending, p.status AS pending_status, p.not_these, a.id IS NOT NULL AS asked_there, f.undone_at, s.id AS saving, COALESCE(c.adds_up, 0) AS adds_up,"
             " c.adds_up AND EXISTS (SELECT 1 FROM entry_changes r WHERE r.transaction_id = t.id AND r.done = 'registrado'"
             " AND r.conferencia_id IS NOT NULL) AS nobody_told FROM movimentos m"
             " JOIN extratos e ON e.id = m.extrato_id JOIN conferencias f ON f.id = e.conferencia_id"
@@ -281,6 +282,7 @@ def movimentos(db: Database, number: int, *, held: bool = False) -> list[Seen]:
             " LEFT JOIN savings s ON s.id = c.saving_id AND s.excluded_at IS NULL"
             " LEFT JOIN entry_changes h ON h.id = c.change_id"
             " LEFT JOIN pending_entries p ON p.movimento_id = m.id AND p.asked_by IS NULL"
+            " LEFT JOIN pending_entries a ON a.movimento_id = m.id AND a.asked_by IS NOT NULL"
             " WHERE e.conferencia_id = ?1 AND m.same_as IS NULL AND e.held <= ?2"
             # What a later fatura of the same month has not, and nobody made anything of.
             f" AND NOT ({faturas.LEFT} AND c.movimento_id IS NULL) ORDER BY m.occurred_on, m.id",
@@ -317,6 +319,7 @@ def _seen(row: Row) -> Seen:
         before={one["field"]: one["before"] for one in fields} if came == "corrected" else {},
         after={one["field"]: one["after"] for one in fields} if came == "corrected" else {},
         doubt=row["pending"] if row["pending_status"] == "open" else None,
+        asked_there=bool(row["asked_there"]),
         left_out=bool(row["left_out"]) and came == "out",
         isnt=frozenset(row["not_these"] or ()),
         held=bool(row["held"]),
@@ -1017,7 +1020,7 @@ class Conferencias:
     # --- its end ---
 
     def end(self, number: int, person: int) -> None:
-        """Somebody ends it with whatever is left. Of two people, the first did. Raises Gone."""
+        """Somebody ends it with whatever is left (Reconciling.end asks about that first). Of two people, the first did. Raises Gone."""
         with self._db.transaction():
             step = one(self._db, number).step
             if step == "collecting":  # nothing came of it, and nobody is told

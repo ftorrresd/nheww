@@ -110,6 +110,7 @@ from .recognising import (
     recognise,
     which_cartoes,
     which_contas,
+    without_numbers,
 )
 from .reconciling import Answered, NotOffered, Reconciling
 from .reconciling import Settled as AnsweredBefore
@@ -752,8 +753,8 @@ class Engine:
             error = "out of credits"
             raise
         except Exception as exc:
-            log.warning("the model did not say what the movimentos of an extrato are: %s", exc)
             error, self._failed = type(exc).__name__, self._failed + 1
+            log.warning("the model did not say what the movimentos of an extrato are: %s", error)
             raise NoAnswer from exc
         finally:
             self._thinking = None
@@ -1199,7 +1200,7 @@ class Engine:
                 )
             if extrato is not None and extrato.currency != "BRL":
                 name = html.escape(kept["name"] or "", quote=False)
-                wrong = MSG_ABROAD.format(f"O extrato {name}" if several and name else "Este extrato")  # fmt: skip
+                wrong = MSG_ABROAD.format(f"O arquivo {name}" if several and name else "Este arquivo")  # fmt: skip
                 continue
             if says.of == "cartao":
                 pass
@@ -1262,7 +1263,13 @@ class Engine:
         before = ReadBefore(
             await self.store.pages_read(kept["id"]), partial(self.store.keep_page, kept["id"])
         )
-        return await perceive(self.llm, self.files, attachment, names, before, glance=glance)
+        reading = await perceive(self.llm, self.files, attachment, names, before, glance=glance)
+        if not reading.extratos:
+            return reading
+        contas = self.contas.all()
+        extratos = [without_numbers(one, contas) for one in reading.extratos]
+        text = "\n\n".join(one.in_words() for one in extratos)
+        return replace(reading, text=text, extratos=extratos)
 
     # --- what a person says of an extrato that is being read ---
 

@@ -70,9 +70,9 @@ log = logging.getLogger(__name__)
 
 GONE = "Esta conferência não existe mais."
 BEGUN = "Esta conferência já começou. Se não quiser continuar, encerre."
-UNREAD = "Ainda estou lendo, ou falta uma resposta de vocês sobre o extrato."
-COMPARED = "Este extrato já foi conferido. Para voltar atrás, desfaça a conferência."
-FILE_GONE = "Este extrato não está mais esperando."
+UNREAD = "Ainda estou lendo, ou falta uma resposta de vocês sobre o arquivo."
+COMPARED = "Este arquivo já foi conferido. Para voltar atrás, desfaça a conferência."
+FILE_GONE = "Este arquivo não está mais esperando."
 ANSWERED = "Alguém já respondeu."
 NO_DOUBT = "Esta movimentação não está mais por responder."
 TOO_LATE = "Já passaram os 30 dias para desfazer esta conferência."
@@ -549,7 +549,7 @@ def routes(
         Route("/api/conferencias/{id:int}", look, methods=["GET"]),
         Route("/api/conferencias/{id:int}/begin", does(kept.begin), methods=["POST"]),
         Route("/api/conferencias/{id:int}/absent", absent, methods=["POST"]),
-        Route("/api/conferencias/{id:int}/end", does(kept.end, _person), methods=["POST"]),
+        Route("/api/conferencias/{id:int}/end", does(reconciling.end, _person), methods=["POST"]),
         Route("/api/conferencias/{id:int}/undo", undo, methods=["POST"]),
     ]
 

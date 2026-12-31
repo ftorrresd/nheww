@@ -100,10 +100,13 @@ async def test_twelve_are_answered_one_by_one_and_then_together(nu, new_page, sc
     await expect(those(page, "Mantidos")).to_have_count(10)
     await looks("answered")
 
+    told = page.locator("p.told[role=status]")
+    await expect(told).not_to_be_empty()
     await button(page, "Desfazer conferência").click()
     await expect(page.get_by_role("alertdialog")).to_contain_text("2 lançamentos voltam a ser como eram.")
     await button(page.get_by_role("alertdialog"), "Desfazer").click()
     await expect(page.locator(".painel .conferencia")).to_contain_text("Desfeita por Ana")
+    await expect(told).to_be_empty()
     await expect(those(page, "Mantidos")).to_have_count(0)
     await looks("undone")
 

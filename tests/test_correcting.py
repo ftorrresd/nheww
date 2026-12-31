@@ -386,6 +386,14 @@ async def test_without_credits_it_waits_and_goes_on_when_they_are_back(casa, ana
     assert (await item(ana))["conferencia"]["step"] == "finished" and (await entry(ana, lunch))["entry"]["amount"] == "45,90"
 
 
+async def test_no_log_has_what_the_model_was_asked_or_answered(casa, ana, caplog):
+    """The error of a provider may bring back what was sent to it."""
+    await conta(ana)
+    casa.llm.settles = [ValueError("no JSON: FARMACIA segredo")]
+    await begin(casa, ana, await give(casa, ana, CHEMIST))
+    assert "ValueError" in caplog.text and "segredo" not in caplog.text
+
+
 async def test_a_model_that_does_not_answer_is_asked_again_and_in_the_end_people_are(casa, ana):
     await conta(ana)
     casa.llm.settles = [TimeoutError("slow")] * 5

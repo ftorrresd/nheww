@@ -462,7 +462,7 @@ _NOT_OPENED = {
     (
         "ofx",
         "long",
-    ): "Este extrato tem movimentações demais para mim. Baixe um período menor, como um mês, e envie de novo.",
+    ): "Este arquivo tem movimentações demais para mim. Baixe um período menor, como um mês, e envie de novo.",
     ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida em partes ou envie uma foto.",
     **{
         (format, why): said

@@ -501,7 +501,8 @@ export function ConferenciaItem({ one, today, onReply, onRegister }: ItemProps) 
       {one.absent > 0 && <p>{inOnePiece(notThere(one))}</p>}
       {canBegin(one) && <p class="note">{ALONE}</p>}
       <p class="note done" role="status">
-        {done}
+        {/* Of one that was undone, nothing that was answered holds any more. */}
+        {one.undone_by === null && done}
       </p>
       <MissingFaturas {...{ one, today }} />
       {asks && (
@@ -585,6 +586,11 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
   const { list } = panel;
   const { busy, error, act } = useActing();
   const seen = panel.listed;
+  const undone = !!seen && "conferencia" in seen && seen.conferencia.undone_on !== null;
+  // What was answered last does not hold any more.
+  useEffect(() => {
+    if (undone) panel.tell("");
+  }, [panel, undone]);
   if (!seen || !("conferencia" in seen)) {
     return (
       <>
@@ -823,18 +829,19 @@ function Doing({ one, undoing }: { one: ConferenciaShown; undoing: Undoing | nul
 }
 
 /** What undoing it comes to, a sentence for each kind of lançamento. */
-function becomes({ back, out, changed, elsewhere, less }: Undoing, { waits }: ConferenciaShown): string[] {
+function becomes({ back, out, changed, elsewhere, less }: Undoing, one: ConferenciaShown): string[] {
+  const from = `d${filesOf(one).the}`; // "do extrato", "das faturas"
   const count = (many: number, one: string, more: string) =>
     many ? [many === 1 ? `1 lançamento ${one}.` : `${many.toLocaleString("pt-BR")} lançamentos ${more}.`] : [];
   const all = [
     ...count(back, "volta a ser como era", "voltam a ser como eram"),
-    ...count(out, "que veio do extrato sai", "que vieram do extrato saem"),
+    ...count(out, `que veio ${from} sai`, `que vieram ${from} saem`),
     ...count(changed, "fica como está, porque alguém mudou depois", "ficam como estão, porque alguém mudou depois"),
     ...count(elsewhere, "fica como está, porque também está em outra conferência", "ficam como estão, porque também estão em outra conferência"),
     ...count(less, "de rendimento fica só com o que veio de outra conferência", "de rendimento ficam só com o que veio de outra conferência"),
   ];
   if (!all.length) all.push("Nenhum lançamento muda.");
-  if (waits) all.push(waits === 1 ? "A movimentação por responder sai também." : "As movimentações por responder saem também.");
+  if (one.waits) all.push(one.waits === 1 ? "A movimentação por responder sai também." : "As movimentações por responder saem também.");
   return all;
 }
 

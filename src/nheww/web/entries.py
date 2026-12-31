@@ -198,7 +198,9 @@ def routes(store: Store) -> list[Route]:
             person_id=people.get(entry["person"]),
             time=entry["time"],
             recorded_at=marks["recorded_at"],
-            restorable_until=exclusion.last_day(excluded, store.tz).isoformat()
+            restorable_until=exclusion.restorable_until(
+                store, excluded, marks["excluded_in"]
+            ).isoformat()
             if excluded
             else None,
             history=[

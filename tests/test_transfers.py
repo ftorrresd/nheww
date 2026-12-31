@@ -5,14 +5,15 @@ from __future__ import annotations
 
 import pytest
 
-from tests.helpers import excluded, is_new
+from tests.extratos import ofx
+from tests.helpers import excluded, is_doubt, is_new
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.test_asking import code, labels, tap
-from tests.test_conferencias import begin, conta, give, page, tell
+from tests.test_conferencias import begin, conta, give, item, page, tell
 from tests.test_correcting import came, count, entry, figures, numbers, says, seen_as
 from tests.test_fixos import RENT, expected, go_to, make
 from tests.test_metas import create, moved, the
-from tests.test_several import LUA, SOL
+from tests.test_several import LUA, SOL, post, send_all
 from tests.test_undoing import change, ledger, undo
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
@@ -145,6 +146,46 @@ async def test_when_it_may_have_reached_two_contas_one_question_settles_all(casa
     seen = await page(ana, seen_as(seen))
     assert told_as(await the_only(casa, ana)) == SENT and came(seen).count("waits") == 1
     assert done["conferencia"]["asks"]["said"].endswith("Veio de qual conta de vocês?")  # the one that is left
+
+
+OUT_OF_ONE = ("04", "-500.00", "PIX ENVIADO", "o")  # and the bank does not say to whom
+INTER = {"bank": "0077", "org": "BANCO INTER", "agency": "", "number": "9-9"}
+
+
+async def inter(phone) -> None:
+    await conta(phone, name="Inter da Ana", bank="Inter", agency="", number="9-9", holders=["Ana Prado Lima"])
+
+
+@pytest.mark.parametrize("how", ["together", "turned"])
+async def test_what_may_have_come_from_a_conta_without_an_extrato_is_asked_about(casa, ana, how):
+    """What Bruno got a day later is of Ana, who has another conta, and nobody sent the extrato of that one."""
+    await inter(ana)
+    into = ("05", *FROM_ANA[1:])
+    if how == "together":
+        seen = await both(casa, ana, [OUT_OF_ONE], [into])
+    else:
+        _, seen = await one_by_one(casa, ana, [OUT_OF_ONE], [into], turned=True)
+    [question] = seen["questions"]
+    await tap(ana, question, code(question, "Lua do Bruno"))
+    one = await the_only(casa, ana)
+    assert told_as(one) == ("transfer", "500,00", "2026-11-04", "Nubank da Ana", "Lua do Bruno") and await totals(ana) == ZERO
+
+
+async def test_and_the_extrato_of_that_one_decides(casa, ana):
+    await inter(ana)
+    into = ("05", *FROM_ANA[1:])
+    await give(casa, ana, OUT_OF_ONE, key="a")
+    await give(casa, ana, into, key="b", **LUA)
+    seen = await begin(casa, ana, await give(casa, ana, ("20", "-1.00", "SAQUE 24H", "s"), key="c", **INTER))
+    assert seen["questions"] == [] and count(casa) == 2
+
+
+async def test_on_one_day_or_with_no_other_conta_nobody_is_asked(casa, ana):
+    seen = await both(casa, ana, [OUT_OF_ONE], [("05", *FROM_ANA[1:])])
+    assert seen["questions"] == [] and count(casa) == 1
+    await inter(ana)
+    seen = await both(casa, ana, [("11", *OUT_OF_ONE[1:3], "p")], [("11", *FROM_ANA[1:3], "q")], key="2")
+    assert seen["questions"] == [] and count(casa) == 2
 
 
 async def test_what_is_somebody_elses_is_no_side(casa, ana):
@@ -655,3 +696,26 @@ async def test_another_one_of_that_amount_weeks_before_is_no_reason_to_have_told
     await twice_told(casa, ana)
     seen = await both(casa, ana, [TO_BRUNO, ("20", *TO_BRUNO[1:3], "p")], [FROM_ANA, ("20", *FROM_ANA[1:3], "q")])
     assert labels(seen["questions"][0]) == ["É, exclua uma", "Não, são duas"] and count(casa) == 3
+
+
+async def test_a_question_that_a_later_conferencia_took_over_does_not_stop_the_others(casa, long):
+    """Of two sides that may be one, the later conferência has only one: it asks about that one from then on, and the other is still answered here."""
+    lua = await conta(long, name="Lua do Bruno", bank="Banco Lua", agency="", number="777-1", owners=[2], holders=["Bruno Costa"])
+    await conta(long, name="Sol da Ana", bank="Banco Sol", agency="22", number="4455-6", holders=["Ana Prado Lima"])
+    await tell(casa, "2026-11-03", "200", "Bruno", method="pix", category="Outros")
+    await tell(casa, "2026-11-03", "200", "Ana", kind="income", method="pix", category=None)
+    out = ("21", "-200.00", "PIX ENVIADO")
+    again = ofx(("03", "-200.00", "Pix enviado - BRUNO COSTA"), last="20261128", closing=None, **SOL)
+    casa.llm.settles = [lambda there: [is_doubt(m, "ours") for m in there.values()]] * 2
+    await send_all(casa, long, ofx(out, last="20261128", closing=None), again, key="a")
+    first = await begin(casa, long, await item(long))
+    assert len(first["questions"]) == 2
+    await post(long, f"{first['conferencia']['id']}/end", 200)
+    await send_all(casa, long, again, key="b")
+    second = await begin(casa, long, await item(long))
+    assert len(second["questions"]) == 1
+    [asked] = (await page(long, first))["questions"]
+    assert asked["said"].startswith("Pix de R$ 200,00") and "21/11" in asked["said"]
+    await tap(long, asked, f"conta:{lua}")
+    assert (await page(long, first))["questions"] == [] and came(await page(long, first)).count("waits") == 1
+    assert len((await page(long, second))["questions"]) == 1

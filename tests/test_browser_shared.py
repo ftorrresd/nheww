@@ -11,6 +11,8 @@ import json
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.extratos import ofx
+from tests.helpers import FakeLLM
 from tests.office import packed
 from tests.pdfs import pdf
 from tests.phones import PASSWORD
@@ -102,6 +104,27 @@ async def test_what_was_shared_is_shown_with_a_place_for_a_note_and_goes_when_to
     await page.reload()  # nothing is there a second time
     await expect(bubbles(page)).to_have_text(["almoço"])
     await expect(tray(page)).to_have_count(0)
+
+
+@pytest.mark.parametrize("mime", ["application/x-ofx", "application/octet-stream", "text/plain"])
+async def test_an_extrato_that_the_app_of_the_bank_shares_opens_a_conferencia(casa, new_page, mime):
+    """Android does not know what an OFX is, and calls it what the app of the bank does."""
+    casa.llm = FakeLLM()
+    await casa.restart()
+    page = await new_page(**PHONE)
+    await enter(page)
+    await installed(page)
+    extrato = ofx(("05", "-45.00", "Compra no débito - SABOR MINEIRO", "a"), ("06", "-9.00", "Compra no débito - LOJA LUA", "b"))
+    await share(page, {"name": "NU_1234_01NOV_30NOV.ofx", "mimeType": mime, "buffer": extrato.encode()}, title="Extrato")
+    await expect(page.get_by_role("button", name="Tirar NU_1234_01NOV_30NOV.ofx")).to_be_visible()
+    await send(page)
+    await expect(page.locator("progress, .time [aria-label='Esperando para enviar']")).to_have_count(0)
+    await casa.engine.idle()
+    conferencia = page.locator(".message .conferencia")
+    await expect(conferencia).to_have_count(1)
+    await expect(conferencia).to_contain_text("Nubank")
+    [opened] = casa.db.rows("SELECT f.step, a.name FROM conferencias f JOIN readings r ON r.conferencia_id = f.id JOIN attachments a ON a.id = r.attachment_id")
+    assert tuple(opened) == ("collecting", "NU_1234_01NOV_30NOV.ofx")
 
 
 async def test_text_is_shared_too_and_a_title_only_when_there_is_nothing_else(casa, new_page):

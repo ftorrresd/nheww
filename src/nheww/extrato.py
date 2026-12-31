@@ -16,7 +16,7 @@ and is kept nowhere.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Any, Literal
@@ -156,17 +156,30 @@ def balance(text: str) -> Literal["before", "other"] | None:
 # --- what is of nobody else's business -----------------------------------------------------------------
 
 _CPF = re.compile(r"(?<![\d.])\d{3}\.(\d{3})\.(\d{3})-\d{2}(?!\d)")
-_BARE = re.compile(r"(?<!\d)(?:000)?(\d{11})(?!\d)")
-# Its amount and its day may stand after the word too: "Conta de luz 45,90", "Conta 05/03".
+# In any other way, and with zeros before it. What comes next may be a day: "123456789 10/12". The CNPJ of Banco do Brasil ends as a CPF does.
+_BARE = re.compile(
+    r"(?<![\d./-])(?!00000000000191(?!\d))0{0,3}(?:(\d{11})|(\d{9})[-/ ](\d{2})|(\d{3})(?P<mark>[. ])(\d{3})(?P=mark)(\d{3})[-/. ]?(\d{2}))(?!\d|[/,.]\d)"
+)
+# After the word it is one whatever its last digits are, also without the zero that a spreadsheet took.
+_SAID_CPF = re.compile(
+    rf"(\bcpf(?:/cnpj)?\W{{0,3}})(?:{_BARE.pattern}|(\d{{10}})(?!\d))", re.IGNORECASE
+)
+# Its amount and its day may stand after the word too: "Conta de luz 45,90", "Conta 05/03", "Conta 05.11".
 _CONTA = re.compile(
-    r"\b(conta(?:[ -]corrente)?|c/c|cc)((?:\s|[:;|.]|n[º°o]\.?)*)(\d[\d.]{3,}(?:-[\dxX])?)(?![\d,/])",
+    r"\b((?:conta|cta)(?:[ -]corrente|[ -]c/c|[ -]poupan[cç]a|[ -]pagamento|[ -]sal[aá]rio)?|c/c|c/p|cc|poupan[cç]a(?=[^\w]{0,3}[\d.]+-[\dx]\b))"
+    r"((?:\s|[:;|.]|n[º°o]\.?)*)(?!\d\d\.\d\d(?:\.\d{2,4})?(?![\d.-]))(\d[\d.]{3,}(?:-[\dxX])?)(?![\d,/])",
+    re.IGNORECASE,
+)
+# "TED 260 0001 1234567-8": the bank, the agência and the number, without a word for any of them.
+_SENT_TO = re.compile(
+    r"\b((?:ted|doc|tef|transf\w*)\b[^\d,]{0,20}(?:\d{3} )?\d{4} )(\d[\d.]{3,}-[\dx])(?![\w,/])",
     re.IGNORECASE,
 )
 
 
 # Of a card: "5364 12** **** 1234", and the whole number.
 _CARD = re.compile(
-    r"(?<![\d•])\d{4,6}(?:[ .-]?\d{0,2}[*xX•]{2,})+(?:[ .-]?\d{0,2}[*xX•]*)*?[ .-]?(\d{4})(?!\d)"
+    r"(?<![\d•])(?!\d{4,6} •••\d)\d{4,6}(?:[ .-]?\d{0,2}[*xX•]{2,})+(?:[ .-]?\d{0,2}[*xX•]*)*?[ .-]?(\d{4})(?!\d)"
 )
 _WHOLE_CARD = re.compile(r"(?<![\d.,/-])(\d{4})([ .-]?)(\d{4})\2(\d{4})\2(\d{4})(?![\d,/-])")
 
@@ -186,11 +199,23 @@ def masked(text: str) -> str:
         text,
     )
     text = _CPF.sub(r"•••.\1.\2-••", text)
+    text = _SAID_CPF.sub(lambda found: found[1] + _middle(found.groups()[1:]), text)
     text = _BARE.sub(
-        lambda found: f"•••.{found[1][3:6]}.{found[1][6:9]}-••" if _is_cpf(found[1]) else found[0],
+        lambda found: _middle(found.groups()) if _is_cpf(_digits(found.groups())) else found[0],
         text,
     )
+    text = _SENT_TO.sub(lambda found: f"{found[1]}•••{last_four(found[2])}", text)
     return _CONTA.sub(lambda found: f"{found[1]}{found[2]}•••{last_four(found[3])}", text)
+
+
+def _digits(parts: Sequence[str | None]) -> str:
+    return "".join(one for one in parts if one and one.isdigit()).zfill(11)
+
+
+def _middle(parts: Sequence[str | None]) -> str:
+    """What is left of a CPF."""
+    digits = _digits(parts)
+    return f"•••.{digits[3:6]}.{digits[6:9]}-••"
 
 
 def last_four(number: str) -> str:

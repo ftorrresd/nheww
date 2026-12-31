@@ -1791,7 +1791,7 @@ class Store:
         """What the app shows of entries besides what they are, by number. `revision`: the number
         of the latest change, which changes with every other one, and with any to another parcela of
         its purchase. `edited`: a person corrected it in the app, which has no item of its own in the
-        conversa. `excluded_at`. `recorded_at`: the moment itself. `parcelas`: how many of its purchase count. `coming`: it counts in a
+        conversa. `excluded_at`, and `excluded_in` which change. `recorded_at`: the moment itself. `parcelas`: how many of its purchase count. `coming`: it counts in a
         month that did not begin. `whole`: of the purchases they are parcelas of."""
         return self._marks(tx_ids, whole=whole)
 
@@ -1807,13 +1807,14 @@ class Store:
                 "revision": r["revision"],
                 "edited": bool(r["edited"]),
                 "excluded_at": r["excluded_at"],
+                "excluded_in": r["excluded_in"],
                 "recorded_at": r["recorded_at"],
                 "purchase": r["purchase_id"],
                 "parcelas": 0,
                 "coming": r["occurred_on"] > end,
             }
             for r in self.db.rows(
-                f"SELECT t.id, t.excluded_at, t.recorded_at, t.purchase_id, t.occurred_on, max(h.id) AS revision,"
+                f"SELECT t.id, t.excluded_at, t.excluded_in, t.recorded_at, t.purchase_id, t.occurred_on, max(h.id) AS revision,"
                 f" {edited} AS edited FROM transactions t"
                 " LEFT JOIN entry_changes h ON h.transaction_id = t.id"
                 f" WHERE t.id {_IN_LIST.format(n=1)} GROUP BY t.id",
@@ -1833,7 +1834,8 @@ class Store:
                 " (SELECT count(*) FROM transactions WHERE purchase_id = q.id AND status = 'confirmed')"
                 " AS there,"
                 " (SELECT CAST(max(excluded_at) AS TEXT) FROM transactions WHERE purchase_id = q.id)"
-                " AS excluded_at"
+                " AS excluded_at,"
+                " (SELECT excluded_in FROM transactions WHERE purchase_id = q.id ORDER BY excluded_at DESC, excluded_in DESC LIMIT 1) AS excluded_in"
                 " FROM purchases q JOIN entry_changes h ON h.purchase_id = q.id OR h.transaction_id IN"
                 " (SELECT id FROM transactions WHERE purchase_id = q.id)"
                 f" WHERE q.id {_IN_LIST.format(n=1)} GROUP BY q.id",
@@ -1851,6 +1853,7 @@ class Store:
             if whole:
                 gone = row["excluded_at"] if not row["there"] else None
                 one["excluded_at"] = parse_utc(gone) if gone else None
+                one["excluded_in"] = row["excluded_in"]
         return found
 
     async def counterparties(self) -> list[str]:

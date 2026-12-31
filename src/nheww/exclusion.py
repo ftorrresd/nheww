@@ -6,8 +6,9 @@ imports this module: a test looks. What nheww can do is to put a button in the c
 (tools.OfferExclusion), which is only an item there until somebody presses it and confirms.
 
 An excluded lançamento is out of every total and answer, and can be brought back as it was
-(Store.restore_transaction) until the end of the 30th day after. Then it is erased, by the scheduler:
-the lançamento, its history and its receipt. What pointed at it goes on working and says so.
+(Store.restore_transaction) until the end of the 30th day after, or for as long as the conferência that asked about it can be
+undone (undoing.py). Then it is erased, by the scheduler: the lançamento, its history and its receipt. What pointed at it goes on
+working and says so.
 
 Money put into a meta or taken out of it (metas.py) is excluded in the same way, and for as long.
 Removing a meta is here too, because it is also only for a person; it is not undone.
@@ -138,17 +139,29 @@ def last_day(excluded_at: datetime, tz: tzinfo) -> date:
     return excluded_at.astimezone(tz).date() + timedelta(days=DAYS)
 
 
+def restorable_until(store: Store, excluded_at: datetime, excluded_in: int | None) -> date:
+    """As `last_day`, of what the change `excluded_in` excluded. What a conferência asked about stays for as long as that one can be undone, which
+    brings it back: while it is open, and for as many days after."""
+    last = last_day(excluded_at, store.tz)
+    row = store.db.row(
+        "SELECT COALESCE(f.ended_at, now()) AS ended FROM entry_changes h JOIN conferencias f ON f.id = h.conferencia_id"
+        " WHERE h.id = ?1 AND f.undone_at IS NULL",
+        excluded_in,
+    )
+    return last if row is None else max(last, last_day(parse_utc(row["ended"]), store.tz))
+
+
 def erase_final(store: Store, now: datetime) -> datetime | None:
     """Erase for good what was excluded too long ago to be brought back. -> when the next one is
     due; None when nothing is excluded."""
     due: list[datetime] = []
     # What was excluded together goes together: nobody finds half of a purchase to bring back.
     for row in store.db.rows(
-        "SELECT json_group_array(id) AS ids, CAST(min(excluded_at) AS TEXT) AS at FROM"
+        "SELECT json_group_array(id) AS ids, CAST(min(excluded_at) AS TEXT) AS at, min(excluded_in) AS excluded_in FROM"
         " (SELECT * FROM transactions WHERE status = 'void' ORDER BY id)"
         " GROUP BY COALESCE(-excluded_in, id) ORDER BY min(id)"
     ):
-        last = last_day(parse_utc(row["at"]), store.tz)
+        last = restorable_until(store, parse_utc(row["at"]), row["excluded_in"])
         if now.astimezone(store.tz).date() > last:
             with store.db.transaction():
                 for number in json.loads(row["ids"]):

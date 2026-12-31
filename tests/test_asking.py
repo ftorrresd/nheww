@@ -4,6 +4,7 @@ test_correcting.py."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 import pytest
@@ -558,6 +559,31 @@ async def test_one_that_was_ended_can_still_be_answered(casa, ana):
     assert came(seen) == ["waits", "added", "added"]
     await tap(ana, seen["questions"][0], f"same:{told}")
     assert count(casa) == 3
+
+
+async def test_ended_while_nheww_still_compares_what_is_left_is_asked_about(casa, ana):
+    """So that it stays as a lançamento pendente, and can be answered whenever somebody wants to."""
+    await conta(ana)
+    given = await give(casa, ana, *THREE)
+    thinks = asyncio.Event()
+
+    async def for_long(there):
+        thinks.set()
+        await asyncio.Event().wait()
+
+    casa.llm.settles = [for_long]
+    await ana.post(f"/api/conferencias/{given['conferencia']['id']}/begin")
+    await asyncio.wait_for(thinks.wait(), 10)
+    ended = (await ana.post(f"/api/conferencias/{given['conferencia']['id']}/end")).json()
+    await casa.engine.idle()
+    seen = await page(ana, given)
+    assert (ended["step"], ended["asks"], seen["conferencia"]["waits"], came(seen)) == ("finished", None, 3, ["waits"] * 3)
+    assert sum(one["count"] for one in seen["questions"]) == 3
+    [question] = seen["questions"]
+    await tap(ana, question, code(question, "Casa"))
+    assert came(await page(ana, given)) == ["added"] * 3 and count(casa) == 3
+    assert (await ana.post(f"/api/conferencias/{given['conferencia']['id']}/undo")).status_code == 200
+    assert count(casa) == 0
 
 
 # --- who is told ------------------------------------------------------------------------------------------------------------

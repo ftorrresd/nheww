@@ -4,9 +4,11 @@ Over HTTP, as two phones would, with a scripted model and a clock that the test 
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 
 import pytest
 
+from nheww import exclusion
 from tests.extratos import ofx
 from tests.helpers import excluded, is_new
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
@@ -388,6 +390,48 @@ async def test_undoing_brings_back_what_was_excluded_and_the_contas_that_were_ch
     seen = await page(ana, seen)
     assert seen["absent"] == [] and seen["conferencia"]["absent"] == 0
     assert absent(await checked(casa, ana, nubank(), key="2")) == [dinner, shoes, kept]  # it is asked anew
+
+
+async def test_what_it_excluded_can_be_brought_back_for_as_long_as_it_can_be_undone(casa, ana):
+    """Excluded two days before it ended, and so two days longer than the 30 of any other."""
+    number = await conta(ana)
+    shoes = await tell(casa, "2026-11-12", "60", "Loja Lua", conta=number)
+    dinner = await tell(casa, "2026-11-10", "120", "Cantina Lua", conta=number)
+    coffee = await tell(casa, "2026-10-02", "8", "Café Aurora", conta=number)
+    before = await ledger(casa, ana)
+    seen = await checked(casa, ana, nubank())
+    await answers(ana, seen, "exclude", shoes)
+    await excluded(casa.store, coffee)
+    casa.now += timedelta(days=2)
+    assert exclusion.erase_final(casa.store, casa.now)
+    await answers(ana, seen, "keep", dinner)
+    assert (await page(ana, seen))["undoing"]["until"] == "2027-01-02"
+    assert [(await entry(ana, one))["restorable_until"] for one in (shoes, coffee)] == ["2027-01-02", "2026-12-31"]
+    casa.now += timedelta(days=30)
+    ana = await casa.logged_in("Ana")
+    exclusion.erase_final(casa.store, casa.now)
+    assert casa.db.rows("SELECT id FROM transactions WHERE id = ?1", coffee) == []
+    await undo(ana, seen)
+    now = await ledger(casa, ana)
+    assert [one for one in before["transactions"] if one["id"] != coffee] == now["transactions"]
+
+
+async def test_nothing_that_it_excluded_goes_while_it_is_open_and_all_of_it_does_30_days_after(casa, ana):
+    number = await conta(ana)
+    shoes = await tell(casa, "2026-11-12", "60", "Loja Lua", conta=number)
+    await tell(casa, "2026-11-10", "120", "Cantina Lua", conta=number)
+    seen = await checked(casa, ana, nubank())
+    await answers(ana, seen, "exclude", shoes)
+    casa.now += timedelta(days=40)
+    ana = await casa.logged_in("Ana")
+    exclusion.erase_final(casa.store, casa.now)
+    assert (await entry(ana, shoes))["restorable_until"] == "2027-02-09"  # if it ended today
+    await post(ana, f"{seen['conferencia']['id']}/end", 200)
+    casa.now += timedelta(days=30)
+    due = exclusion.erase_final(casa.store, casa.now)
+    assert due and due.date().isoformat() == "2027-02-10" and casa.db.rows("SELECT id FROM transactions WHERE id = ?1", shoes)
+    exclusion.erase_final(casa.store, casa.now + timedelta(days=1))
+    assert casa.db.rows("SELECT id FROM transactions WHERE id = ?1", shoes) == []
 
 
 async def test_what_was_brought_back_or_excluded_by_hand_stays_so_after_undoing(casa, ana):

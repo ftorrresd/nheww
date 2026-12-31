@@ -12,7 +12,8 @@ Three things are one, and need nobody:
 at which bank it is. It is nheww's guess (`transactions.*_filled`), which the extrato of the right one overrules. One whose own extrato covers
 those days and has nothing of it is not it.
 
-**People are asked** when a movimento may go with several, when the name may be somebody else's ("ours"), when something else was told with that amount ("which"),
+**People are asked** when a movimento may go with several, when the two are of different days and the one that is named may have sent it from another conta, of
+which no extrato is here, when the name may be somebody else's ("ours"), when something else was told with that amount ("which"),
 and when two of them told the same transferência, each their side ("twice"): one of the two goes, and only a person excludes.
 
 It runs before anything else is compared (Reconciling._compare_some), and what it is still at (`held`) is taken for nothing else. An answer about one side
@@ -31,7 +32,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from . import bankdays, banks, bankwords, paying, sides
 from .comparing import AROUND, SLOWEST, Entered, happened, near
-from .conferencias import Seen, Waiting, all_waiting, movimentos, waiting
+from .conferencias import Seen, Waiting, all_waiting, waiting
 from .moved import Facts
 from .settling import Doubt, New
 from .sides import Conta, Side
@@ -44,6 +45,7 @@ BETWEEN = "Transferência entre contas"
 CASH = "Dinheiro"
 SOMEWHERE = "Outra conta"
 ASKS = 0
+SAID = 10  # the points of what people said themselves
 What = Literal["ours", "cash", "invested"]
 
 
@@ -155,6 +157,16 @@ class Transfers:
             return self._points(out, into, contas, open_ones, halves)
 
         pairs, unsure = sides.pairs([s for s in there if s.cents < 0], [s for s in there if s.cents > 0], points)  # fmt: skip
+        for pair in [
+            one for one in pairs if one[2] < SAID and self._perhaps_of_another(*one[:2], contas)
+        ]:
+            pairs.remove(pair)
+            # The question is about the one of which the bank does not say who the other is.
+            silent, named = sorted(pair[:2], key=lambda side: not sides.names_nobody(side.text))
+            if silent.id in open_ones:
+                found.unsure[silent.id] = None
+            if named.id in open_ones:
+                found.unsure[named.id] = silent.id if silent.id in open_ones else None
         alike: dict[tuple[int, int, int], list[date]] = defaultdict(list)
         for out, into, _ in pairs:
             alike[out.conta, into.conta, into.cents].append(out.day)
@@ -201,6 +213,37 @@ class Transfers:
             for move in found.moves
         ]
         return found
+
+    def _perhaps_of_another(self, out: Side, into: Side, contas: Mapping[int, Conta]) -> bool:
+        """Two of different days, where the bank names somebody on one side only: may that one be of another conta that they have, and that no extrato
+        shows on those days?"""
+        silent = [one for one in (out, into) if sides.names_nobody(one.text)]
+        if out.day == into.day or len(silent) != 1 or bankwords.apart(silent[0].text, ()):
+            return False
+        one = into if silent[0] is out else out
+        named = sides.whose(one.text, contas[one.conta], contas.values())
+        if named is None:
+            return False
+        there = [contas[number] for number in named.contas if contas[number].live]
+        at = sides.at_bank(one.text, there)
+        return any(
+            conta.id not in (out.conta, into.conta)
+            and not self._shows(conta.id, (out.day, into.day))
+            for conta in (there if at is None else at)
+        )
+
+    def _shows(self, conta: int, days: Iterable[date]) -> bool:
+        """Was an extrato of that conta compared, or is one being, for each of these days? The day on which it was made is one of them: when all of
+        them are sent, nobody is asked."""
+        return all(
+            self._db.value(
+                "SELECT 1 FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id WHERE e.conta_id = ?1 AND NOT e.held"
+                " AND f.undone_at IS NULL AND f.step <> 'collecting' AND ?2 BETWEEN e.first_day AND e.last_day LIMIT 1",
+                conta,
+                day,
+            )
+            for day in days
+        )
 
     def _halves(self, left: Sequence[Seen | Waiting]) -> list[_Half]:
         """What has only one movimento, of about those days. Of the same one on several extratos the first counts."""
@@ -267,7 +310,7 @@ class Transfers:
             it, side = half.entry, half.side.cents
             other = into if half is both[0] else out
             if _other_side(it, side) == other.conta and not _is_filled(it, side) and sides.fit(out, into):  # fmt: skip
-                return None if it["id"] in open_ones[other.id].isnt else 10
+                return None if it["id"] in open_ones[other.id].isnt else SAID
         if (points := sides.score(out, into, contas)) is None:
             return None
         if half is None:
@@ -282,7 +325,7 @@ class Transfers:
             if there is None or (filled and there != other.conta):
                 return points
             if there == other.conta:
-                return points + 10
+                return points + SAID
             return points - 5 if points > 0 else None  # they said another conta, and the bank knows
         if _is_about(half.entry, [contas[other.conta]]):
             return points + 1
@@ -484,7 +527,7 @@ class Transfers:
     def settle_now(self, number: int, left: Sequence[Seen]) -> None:
         """What an answer decided for the other side too. Each of them is asked about already, so this asks nothing new."""
         while left and self.settle(number, left, self.look(left), most=1):
-            left = [each for each in movimentos(self._db, number) if each.came == "waits"]
+            left = self._r.left(number)
 
     def _ask(self, each: Seen, doubt: Doubt, waits_for: int | None = None) -> bool:
         """`waits_for`: the movimento whose question has to be answered first. -> was it not asked yet?"""

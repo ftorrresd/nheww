@@ -269,6 +269,26 @@ async def test_a_question_sent_with_the_file_is_only_answered(casa, ana):
     assert "record nothing from this one" in casa.llm.last_context
 
 
+async def test_no_number_of_a_conta_or_a_person_is_kept_of_an_ofx_or_shown_to_the_model(casa, ana):
+    """Whatever the model is asked: what a movimento is, what to leave out, or something about the file."""
+    await conta(ana)
+    await conta(ana, name="Lua do Bruno", bank="Banco Lua", agency="4321", number="7654321-0", owners=[2])
+    rows = (("05", "-80.00", "TED 4321 7654321-0 FAVORECIDO"), ("06", "-81.00", "Pix 123456789-09 RONALDA SOUZA"), ("07", "-82.00", "TED 8888 5550123-4 ESTRELA AZUL"))
+    casa.llm.recognised = [{"is": "extrato", "asks": True}, {"is": "extrato", "leaves_out": True}]
+    casa.llm.queue(say("Três."))
+    assert await give(casa, ana, *rows, text="Quantos são?", key="q") is None
+    casa.llm.leaves = ["2"]
+    given = await give(casa, ana, *rows, text="Deixe de fora o que for da Ronalda", key="2")
+    kept = [one["text"] for one in (await page(ana, given))["movimentos"]]
+    assert kept == ["TED ••• •••3210 FAVORECIDO", "Pix •••.456.789-•• RONALDA SOUZA", "TED 8888 •••1234 ESTRELA AZUL"]
+    await begin(casa, ana, given)
+    shown = str(casa.llm.requests) + str(casa.llm.settled) + str(casa.llm.shown) + str(casa.llm.read)
+    assert "FAVORECIDO" in str(casa.llm.settled) and "FAVORECIDO" in casa.llm.last_context
+    for secret in ("7654321", "123456789", "5550123", "4321 "):
+        assert secret not in shown, secret
+    assert rows_with(casa.db, "123456789-09", "5550123", "TED 4321") == []
+
+
 @pytest.mark.parametrize("answer", [{"is": "extrato"}, "não sei", RuntimeError("fora do ar")])
 async def test_any_other_words_open_it(casa, ana, answer):
     await conta(ana)
@@ -411,7 +431,7 @@ async def test_deleting_the_message_takes_away_one_that_did_not_begin(casa, ana)
     sent = next(one for one in await items(ana) if one["files"])
     assert (await ana.post("/api/conversa/delete", json={"place": sent["id"]})).status_code == 200
     assert await item(ana) is None
-    assert (await items(ana))[-1]["text"] == "A mensagem com o extrato foi apagada, e a conferência também."
+    assert (await items(ana))[-1]["text"] == "A mensagem com o arquivo foi apagada, e a conferência também."
     assert rows_with(casa.db, "SABOR MINEIRO") == []
     assert (await ana.get(f"/api/conferencias/{given['conferencia']['id']}")).status_code == 404
     assert (await give(casa, ana, LUNCH, key="2"))["conferencia"]["step"] == "collecting"

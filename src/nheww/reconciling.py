@@ -191,6 +191,17 @@ class Reconciling:
             async with self._store.recording:
                 self._apply(part, {one.entered.id: Doubt("unclear") for one in part.items})
 
+    def end(self, number: int, person: int) -> None:
+        """Somebody ends it with whatever is left (Conferencias.end). What nheww had not come to by then is asked about too, so that it stays as a
+        lançamento pendente. Raises Gone."""
+        with self._db.transaction():
+            if one(self._db, number).step == "comparing":
+                left = self.left(number)
+                for each in (one for one in left if one.doubt is None):
+                    leader = self._parcelas.leader(each, left)
+                    self._wait(each, Doubt("unclear"), waits_for=leader.id if leader else None)
+            self._kept.end(number, person)
+
     def _compare_some(self, *, waits_for_model: bool = False) -> bool:
         """Settle a few movimentos, without the model. -> whether to go on. When there is nothing more to do so the step
         is left in the same transaction: nothing that was told by then is missed."""
@@ -1607,28 +1618,29 @@ class Reconciling:
                 raise NotOffered
             exclude([second], first, number)
         elif "to_or_from" in doubt.draft:
-            self._transfers.refuse(doubt.movimento, second, self._left(number))
+            self._transfers.refuse(doubt.movimento, second, self.left(number))
         elif (told := self._one_of(_entered(doubt), second)) and told.cents == doubt.cents:
-            self._transfers.refuse(doubt.movimento, second, self._left(number))
+            self._transfers.refuse(doubt.movimento, second, self.left(number))
             self._store.settle_pending(doubt.id, "recorded", person, None, second)
             self._link(number, _entered(doubt), told, "person", person)
             return second
         else:
-            self._transfers.refuse(doubt.movimento, second, self._left(number))
+            self._transfers.refuse(doubt.movimento, second, self.left(number))
         if (other := doubt.draft.get("to_or_from")) is not None:  # they had said which conta it was
             again = waiting(self._db, doubt.id)
             new = New(
                 "transfer", doubt.counterparty or "", None, doubt.method, "", other=other or None
             )
             return self._transfers.said(number, again, new, person)
-        left = self._left(number)
+        left = self.left(number)
         self._store.settle_pending(doubt.id, "recorded", person, None, first)
         self._transfers.settle_now(number, left)
         entry = self._db.value("SELECT transaction_id FROM conciliacoes WHERE movimento_id = ?1", doubt.movimento)  # fmt: skip
         return entry or first
 
-    def _left(self, number: int) -> list[Seen]:
-        return [each for each in movimentos(self._db, number) if each.came == "waits"]
+    def left(self, number: int) -> list[Seen]:
+        """What an answer may still settle here. What a later conferência asks about is settled there, and comes from there (`_seen_before`)."""
+        return [each for each in movimentos(self._db, number) if each.came == "waits" and not each.asked_there]  # fmt: skip
 
     def _something_else(self, number: int, doubt: Waiting, person: int) -> int | None:
         """It is none of what was offered. With what is known of it that may be all; otherwise it is asked what it was."""
@@ -1744,7 +1756,7 @@ class Reconciling:
         while self._seen_before(number):
             pass
         self._look_again(number)
-        self._transfers.settle_now(number, self._left(number))  # also of one that is over
+        self._transfers.settle_now(number, self.left(number))  # also of one that is over
         self._store.items_changed([one(self._db, number).place])
 
 

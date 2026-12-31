@@ -266,6 +266,15 @@ async def test_the_form_of_a_new_conta_comes_filled_in(casa, ana):
     assert len((await ana.get("/api/contas")).json()["contas"]) == 1
 
 
+async def test_its_whole_number_goes_from_its_movimentos_when_it_is_registered(casa, ana):
+    """Until then nobody knew that it was one."""
+    given = await give(casa, ana, ("05", "-45.00", "PIX DE 22 4455667 SABOR MINEIRO"), agency="22", number="445566-7")
+    file = given["conferencia"]["readings"][0]["id"]
+    new = {"name": "Sol", "bank": "Nubank", "agency": "22", "number": "445566-7", "kind": "checking", "owners": [1], "holders": [], "extrato": file}
+    assert (await ana.post("/api/contas", json=new)).status_code == 200
+    assert [one["text"] for one in (await page(ana, given))["movimentos"]] == ["PIX DE ••• •••5667 SABOR MINEIRO"]
+
+
 async def test_the_others_go_on_while_nobody_confirms_it(casa, ana):
     await conta(ana)
     await send_all(casa, ana, ofx(LUNCH), ofx(COFFEE, **LUA), ofx(BAKERY, **LUA))

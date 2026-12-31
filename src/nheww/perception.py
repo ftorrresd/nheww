@@ -145,7 +145,7 @@ async def read_lines(llm: LLM, files: Files, attachment: Attachment) -> list[str
     except OutOfCredits:
         raise
     except Exception as exc:
-        log.exception("the photo of an extrato was not read")
+        log.warning("the photo of an extrato was not read: %s", type(exc).__name__)
         raise PerceptionError("❌ Não consegui ler a foto. Envie de novo.") from exc
     return [line for line in (_as_lines(said) or "").splitlines() if line.strip()]
 

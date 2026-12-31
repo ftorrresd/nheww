@@ -19,7 +19,7 @@ import json
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Literal, cast
 
@@ -295,18 +295,73 @@ def which_cartoes(
     ]
 
 
+# What may be the number of a conta of the casa, with its agência before a bar or not. It is compared with theirs, and so may stand next to letters.
+# Its last four digits may be all that is left already (extrato.masked).
+_OWN = re.compile(
+    r"(?<![\d•.,/-])(?:•••\d{4}(?!\d)|\d[\d.]*(?:/\d[\d.]*)?(?:-[\dxX](?![^\W_]))?(?!\d|[.,/-]\d))"
+)
+_SHORT = r"\d{1,5}(?:-[\dxX])?"
+_WORDS = r"(?:(?:n[º°o]|n[uú]mero|conta|cta|c/c|c/p|cc|corrente|poupan[cç]a)[^\w,]{0,3}){0,3}"
+_AGENCY_BEFORE = re.compile(rf"(?<![\d.,/-])({_SHORT})([^\w,]{{1,3}}{_WORDS})$", re.IGNORECASE)
+_AGENCY_AFTER = re.compile(r"([ |/-]{1,3})(\d{3,5}(?:-[\dxX])?)(?![^\W_]|[.,/]\d)")
+_AGENCY_NAMED = re.compile(
+    rf"(\bag(?:[êe]ncia)?[^\w,]{{0,3}}(?:n[º°o][^\w,]{{0,3}})?)({_SHORT})(?!\d|[.,/]\d)",
+    re.IGNORECASE,
+)
+
+
 def hidden(text: str, contas: Sequence[Conta]) -> str:
-    """Without what is of nobody else's business, and with only the last digits of the casa's own contas wherever they stand."""
+    """Without what is of nobody else's business, and with only the last digits of the casa's own contas wherever they stand. Their agência is a short
+    number that many things may have, so it goes only next to the number, or after a word for it."""
+    out, rest = [], text
+    while found := next((one for one in _OWN.finditer(rest) if _of(one[0], contas)), None):
+        before, after = rest[: found.start()], rest[found.end() :]
+        agencies = [one.given.agency for one in _of(found[0], contas) if one.given.agency]
 
-    def own(found: re.Match[str]) -> str:
-        plain = re.sub(r"\D", "", found[0])
-        if len(plain) < 5 or not any(
-            one.given.number and same_number(one.given.number, found[0]) for one in contas
-        ):
-            return found[0]
-        return f"•••{last_four(found[0])}"
+        def is_its(short: str, agencies: Sequence[str] = agencies) -> bool:
+            return any(same_number(one, short) for one in agencies)
 
-    return _NUMBER.sub(own, masked(text))
+        if (its := _AGENCY_BEFORE.search(before)) and is_its(its[1]):
+            before = f"{before[: its.start()]}•••{its[2]}"
+        out += [masked(before), f"•••{last_four(found[0]) or found[0][3:]}"]
+        if (its := _AGENCY_AFTER.match(after)) and is_its(its[2]):
+            out.append(f"{its[1]}•••")
+            after = after[its.end() :]
+        rest = after
+    agencies = [one.given.agency for one in contas if one.given.agency]
+    return _AGENCY_NAMED.sub(
+        lambda its: f"{its[1]}•••" if any(same_number(one, its[2]) for one in agencies) else its[0],
+        "".join([*out, masked(rest)]),
+    )
+
+
+def _of(number: str, contas: Sequence[Conta]) -> list[Conta]:
+    """The ones that have this number, which may have the agência in it."""
+    if number.startswith("•••"):
+        return [
+            one
+            for one in contas
+            if number[3:] in (last_four(one.given.number), last_four(one.given.number[:-2]))
+        ]
+    if len(re.sub(r"\D", "", number)) < 5:
+        return []
+    return [
+        one
+        for one in contas
+        if len(re.sub(r"\D", "", one.given.number)) > 4
+        and is_in(one.given.agency, one.given.number, "", number)
+    ]
+
+
+def without_numbers(extrato: Extrato, contas: Sequence[Conta]) -> Extrato:
+    """As `hidden`, of all its movimentos. Whoever reads a file does not know the contas."""
+    return replace(
+        extrato,
+        movimentos=tuple(
+            replace(one, text=hidden(one.text, contas), key=one.key and hidden(one.key, contas))
+            for one in extrato.movimentos
+        ),
+    )
 
 
 def hidden_in_cells(cells: Sequence[str], contas: Sequence[Conta]) -> list[str]:
