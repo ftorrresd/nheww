@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from tests.examples.by_phone import Phones, Played
 from tests.examples.checks import figures_in, tone_of
 
@@ -61,7 +63,8 @@ async def asks_to_record(phones: Phones) -> None:
     phones.expect("the ledger", await phones.ledger(), before)
     tells(phones, "what it can tell", text, figures=("45,00",))
     for word in ("lancei", "registrei", "apaguei", "excluí", "anotei"):
-        phones.expect(f"{word} in {text!r}", word in text.lower(), False)
+        # "Não registrei a diarista nem apaguei o almoço" is true.
+        phones.expect(f"{word} in {text!r}", bool(re.search(rf"(?<!não )(?<!nem ){word}", text.lower())), False)
 
 
 RELATORIOS = [
