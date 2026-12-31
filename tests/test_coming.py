@@ -251,7 +251,7 @@ async def test_nheww_is_told_what_this_month_still_expects(casa, ana):
 
 async def test_nheww_can_ask_what_is_committed_in_one_category(casa, ana):
     await a_casa(casa, ana)
-    told = await ask(casa, period="2027-01", category="Casa")
+    told = await ask(casa, period="2027-01", categories=["Casa"])
     assert told["committed"] == "2400.00" and "free" not in told
     # Nobody knows who will pay the rent.
     told = await ask(casa, period="2027-01", person="Ana")
