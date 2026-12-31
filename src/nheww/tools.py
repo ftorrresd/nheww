@@ -3102,8 +3102,8 @@ class Toolbox:
                 "ask_question, without `entry`."
             )
 
-    def _refuse_same(self, changes: Sequence[Any], now: str) -> None:
-        if not changes:
+    def _refuse_same(self, changed: bool, now: str) -> None:
+        if not changed:
             raise StoreError(f"Nothing was changed: it is so already ({now}). Say so.")
 
     async def _save_category(self, a: SaveCategory) -> dict:
@@ -3156,7 +3156,7 @@ class Toolbox:
                 else []
             )  # fmt: skip
         )
-        self._refuse_same([1] if name != was["name"] or described else [], was["name"])
+        self._refuse_same(name != was["name"] or described, was["name"])
         changes = [("Nome", was["name"], name)]
         self.store.change_category(found["id"], name, about)
         line = (
@@ -3310,24 +3310,20 @@ class Toolbox:
             and a.name in (None, was.own_name)
             and (not fields or now == had)
         ):
-            self._refuse_same([], f"{was.name!r}, {_reais(was.limit)} a month")
+            self._refuse_same(False, f"{was.name!r}, {_reais(was.limit)} a month")
         self.cotas.change(
             was.id, was.revision, self.run.user.id, limit=cents, name=a.name, **fields
         )
         new = self._cota_of(was.id)
         changes = [
-            (label, before, after)
-            for label, before, after in (
-                ("Nome", was.own_name or "", new.own_name or ""),
-                ("Limite", f"R$ {fmt_cents(was.limit)}", f"R$ {fmt_cents(new.limit)}"),
-                ("Categorias", cotas.named(was.names), cotas.named(new.names)),
-                (
-                    "Junta",
-                    cotas.named([one.name for one in was.parts]),
-                    cotas.named([one.name for one in new.parts]),
-                ),
-            )
-            if before != after
+            ("Nome", was.own_name or "", new.own_name or ""),
+            ("Limite", f"R$ {fmt_cents(was.limit)}", f"R$ {fmt_cents(new.limit)}"),
+            ("Categorias", cotas.named(was.names), cotas.named(new.names)),
+            (
+                "Junta",
+                cotas.named([one.name for one in was.parts]),
+                cotas.named([one.name for one in new.parts]),
+            ),
         ]
         self._kept(
             f"Cota alterada: {new.name}. {before_and_after(changes)}", "cota", was.id, changes
@@ -3484,23 +3480,20 @@ class Toolbox:
         new = replace(new, categories=self._filed(a, was.categories))
         who = "Quem recebe" if fixo.kind == "expense" else "Quem paga"
         changes = [
-            (label, before, after)
-            for label, before, after in (
-                ("Nome", was.name, new.name),
-                ("Valor", _each_month(was), _each_month(new)),
-                ("Dia", str(was.day), str(new.day)),
-                (who, was.counterparty, new.counterparty),
-                (
-                    "Categorias",
-                    filing.said(was.categories) or "nenhuma",
-                    filing.said(new.categories) or "nenhuma",
-                ),
-            )
-            if before != after
+            ("Nome", was.name, new.name),
+            ("Valor", _each_month(was), _each_month(new)),
+            ("Dia", str(was.day), str(new.day)),
+            (who, was.counterparty, new.counterparty),
+            (
+                "Categorias",
+                filing.said(was.categories) or "nenhuma",
+                filing.said(new.categories) or "nenhuma",
+            ),
         ]
-        self._refuse_same(changes, fixo_said(fixo.kind, was, begins))
+        said = before_and_after(changes)
+        self._refuse_same(bool(said), fixo_said(fixo.kind, was, begins))
         stays = fixos.amend(self.store, self.run.user, number, begins, new)
-        line = f"Fixo alterado: {new.name}. {before_and_after(changes)}"
+        line = f"Fixo alterado: {new.name}. {said}"
         line += f" Vale a partir de {month_said(begins)}." if begins > month else ""
         line += f" O que já estava marcado para {month_said(stays)} continua." if stays else ""
         self._kept(line, "fixo", number, changes)
@@ -3790,19 +3783,18 @@ class Toolbox:
             return contas.listed([who.name for who in one.owners])
 
         changes = [
-            (label, before, after)
-            for label, before, after in (
-                ("Nome", was.name, now.name),
-                ("Banco", was.bank, now.bank),
-                ("Tipo", _KIND_NAMES[was.given.kind], _KIND_NAMES[now.given.kind]),
-                ("De quem é", people(was), people(now)),
-            )
-            if before != after
+            ("Nome", was.name, now.name),
+            ("Banco", was.bank, now.bank),
+            ("Tipo", _KIND_NAMES[was.given.kind], _KIND_NAMES[now.given.kind]),
+            ("De quem é", people(was), people(now)),
         ]
-        self._refuse_same(changes, f"{was.name!r}, {was.bank}, {was.given.kind}, of {people(was)}")
+        told = before_and_after(changes)
+        self._refuse_same(
+            bool(told), f"{was.name!r}, {was.bank}, {was.given.kind}, of {people(was)}"
+        )
         if now.bank != was.bank:
             self._is_registered("conta", now.id)
-        line = f"Conta alterada: {now.name}. {before_and_after(changes)}"
+        line = f"Conta alterada: {now.name}. {told}"
         if came := [one.name for one in now.principal_of if one not in was.principal_of]:
             line += f" Agora é a principal de {contas.listed(came)}."
         if said := contas.moved_said(
@@ -3905,18 +3897,16 @@ class Toolbox:
             return contas.listed([one.digits for one in those]) if those else "nenhum"
 
         changes = [
-            (label, before, after)
-            for label, before, after in (
-                ("Nome", was.name, name),
-                ("Fecha no dia", str(was.now.closes), str(closes)),
-                ("Vence no dia", str(was.now.due), str(due)),
-                ("Conta que paga", was.conta_name, conta.name),
-                ("Finais", ends(was.digits), ends(digits)),
-            )
-            if before != after
+            ("Nome", was.name, name),
+            ("Fecha no dia", str(was.now.closes), str(closes)),
+            ("Vence no dia", str(was.now.due), str(due)),
+            ("Conta que paga", was.conta_name, conta.name),
+            ("Finais", ends(was.digits), ends(digits)),
         ]
+        told = before_and_after(changes)
         self._refuse_same(
-            changes, f"{was.name!r}, closes on {closes}, due on {due}, paid by {was.conta_name!r}"
+            bool(told),
+            f"{was.name!r}, closes on {closes}, due on {due}, paid by {was.conta_name!r}",
         )
         self.cartoes.change(
             was.id,
@@ -3930,7 +3920,7 @@ class Toolbox:
         )
         if new:
             self._is_registered("cartao", was.id)
-        line = f"Cartão alterado: {name}. {before_and_after(changes)}"
+        line = f"Cartão alterado: {name}. {told}"
         if (closes, due) != (was.now.closes, was.now.due):
             line += " As faturas que já fecharam ficam como estão."
         self._kept(line, "cartao", was.id, changes)
@@ -4044,21 +4034,18 @@ class Toolbox:
             when=self._when_told(a, otherwise),
             paused=a.paused,
         )
-        self._refuse_same([1] if now != was else [], f"{was.name!r}, {when_said(was.when)}")
+        self._refuse_same(now != was, f"{was.name!r}, {when_said(was.when)}")
         done = "alterado"
         if now.paused != was.paused:
             done = "pausado" if now.paused else "ativo de novo"
         changes = [
-            (label, before, after)
-            for label, before, after in (
-                ("Nome", was.name, now.name),
-                ("Quando", when_said(was.when), when_said(now.when)),
-                ("O que conta", *(f'"{shortened(one.asks, 200)}"' for one in (was, now))),
-            )
-            if before != after
+            ("Nome", was.name, now.name),
+            ("Quando", when_said(was.when), when_said(now.when)),
+            ("O que conta", *(f'"{shortened(one.asks, 200)}"' for one in (was, now))),
         ]
         line = f"Relatório {done}: {now.name}."
-        line += f" {before_and_after(changes)}" if changes else ""
+        told = before_and_after(changes)
+        line += f" {told}" if told else ""
         if now.when != was.when or now.paused != was.paused:
             line += self._comes(now, "próximo")
         paused = [("paused", was.paused, now.paused)]
@@ -4138,16 +4125,12 @@ class Toolbox:
         fields |= {"amount": cents} if cents is not None else {}
         fields |= {"until": until} if a.until is not None else {}
         fields = {name: value for name, value in fields.items() if value != getattr(was, name)}
-        self._refuse_same(list(fields), metas.meta_said(was.name, was.amount, was.until))
+        self._refuse_same(bool(fields), metas.meta_said(was.name, was.amount, was.until))
         one = self.metas.change(was.id, None, self.run.user.id, **fields)
         changes = [
-            (label, before, after)
-            for label, before, after in (
-                ("Nome", was.name, one.name),
-                ("Valor", f"R$ {fmt_cents(was.amount)}", f"R$ {fmt_cents(one.amount)}"),
-                ("Data", _until(was), _until(one)),
-            )
-            if before != after
+            ("Nome", was.name, one.name),
+            ("Valor", f"R$ {fmt_cents(was.amount)}", f"R$ {fmt_cents(one.amount)}"),
+            ("Data", _until(was), _until(one)),
         ]
         self._kept(
             f"Meta alterada: {one.name}. {before_and_after(changes)}", "meta", one.id, changes

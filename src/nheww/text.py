@@ -73,8 +73,12 @@ def parcelas_shown(entry: Mapping[str, Any]) -> str | None:
 
 
 def before_and_after(changes: Collection[tuple[str, str, str]]) -> str:
-    """ "Limite: antes R$ 800,00, agora R$ 900,00." for each (what, before, after)."""
-    return " ".join(f"{what}: antes {before}, agora {after}." for what, before, after in changes)
+    """ "Limite: antes R$ 800,00, agora R$ 900,00." for each (what, before, after) that is another now."""
+    return " ".join(
+        f"{what}: antes {before}, agora {after}."
+        for what, before, after in changes
+        if before != after
+    )
 
 
 def called(what: str, name: str) -> str:
