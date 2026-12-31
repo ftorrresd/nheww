@@ -26,15 +26,9 @@ from typing import Literal
 
 from .db import Database
 from .parcelas import day_of
-from .text import fmt_cents
+from .text import MONTHS, fmt_cents
 
 Status = Literal["waiting", "confirmed", "dismissed"]
-
-
-MONTHS = (
-    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
-    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
-)  # fmt: skip
 
 
 def month_of(day: date) -> str:

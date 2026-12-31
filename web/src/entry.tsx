@@ -323,12 +323,13 @@ export function Excluding({ excluded, until, more = "", ask, onRestore, isGone, 
 
 interface AskingProps {
   entry: Entry;
+  until?: string; // it can be brought back
   busy: boolean;
   onExclude: (whole: boolean) => void;
   onStay: () => void;
 }
 
-export function Asking({ entry, busy, onExclude, onStay }: AskingProps) {
+export function Asking({ entry, until = "em até 30 dias", busy, onExclude, onStay }: AskingProps) {
   const stay = useRef<HTMLButtonElement>(null);
   useEffect(() => stay.current?.focus(), []);
   const { whole, parcelas } = entry;
@@ -352,7 +353,7 @@ export function Asking({ entry, busy, onExclude, onStay }: AskingProps) {
       <p id="excluding">
         <b>{which}</b>.{" "}
         {whole ? all : choose ? `Se for a compra toda, ${all[0]!.toLowerCase()}${all.slice(1)}` : "Ele sai de todas as contas."}{" "}
-        Dá para restaurar em até 30 dias.
+        Dá para restaurar {until}.
       </p>
       <div>
         <button type="button" class="main" ref={stay} onClick={onStay}>

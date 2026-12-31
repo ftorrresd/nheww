@@ -450,8 +450,8 @@ def absent(db: Database, number: int) -> list[Absent]:
             " JOIN transactions t ON t.id = a.transaction_id LEFT JOIN users u ON u.id = a.said_by"
             " WHERE a.conferencia_id = ?1 AND f.step IN ('asking', 'finished') AND a.said IS NOT 'moved'"
             " AND t.status = CASE a.said WHEN 'excluded' THEN 'void' ELSE 'confirmed' END"
-            " AND (a.said = 'excluded' OR (NOT EXISTS (SELECT 1 FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id"
-            f" JOIN extratos e ON e.id = m.extrato_id WHERE c.transaction_id = t.id AND NOT {faturas.LEFT}) AND t.method NOT IN ('cash', 'voucher')"
+            f" AND (a.said = 'excluded' OR (NOT EXISTS (SELECT 1 FROM {faturas.LISTED} WHERE c.transaction_id = t.id)"
+            " AND t.method NOT IN ('cash', 'voucher')"
             " AND (NOT EXISTS (SELECT 1 FROM json_each(json_array(iif(t.conta_filled, NULL, t.conta_id), iif(t.to_conta_filled, NULL, t.to_conta_id), -t.cartao_id)) j WHERE j.value IS NOT NULL)"
             " OR EXISTS (SELECT 1 FROM json_each(a.contas) j WHERE j.value IN (t.conta_id, t.to_conta_id, -t.cartao_id)))))"
             " ORDER BY t.occurred_on, t.id",
@@ -806,8 +806,8 @@ class Conferencias:
         if wrong:
             self._count_all(number)
 
-    def _count(self, extrato: int) -> None:
-        """Which movimentos of this one the others of its conferência have already. Two extratos of a conta both list all that
+    def _count(self, extrato: int, until: int | None = None) -> None:
+        """`until`: only what came up to this extrato is there. Which movimentos of this one the others of its conferência have already. Two extratos of a conta both list all that
         happened on a day they cover, or at least all until the file was made. So the second of two equal ones here is the second one
         there, and what is left over is new. Neither the words nor the bank's own name for each is compared."""
         db = self._db
@@ -818,16 +818,21 @@ class Conferencias:
             " JOIN extratos this ON this.id = ?1 AND this.conferencia_id = e.conferencia_id AND this.conta_id IS e.conta_id"
             # A purchase is on one fatura. Two of them with the same day and amount are two.
             " AND this.cartao_id IS e.cartao_id AND this.month IS e.month"
-            " WHERE NOT e.held AND m.same_as IS NULL ORDER BY m.id",
+            " WHERE NOT e.held AND m.same_as IS NULL AND (?2 IS NULL OR e.id <= ?2) ORDER BY m.id",
             extrato,
+            until,
         ):
             into = ours if row["extrato_id"] == extrato else there
             into[row["occurred_on"], row["cents"], row["parcela"]].append(row["id"])
         for key, mine in ours.items():
             for movimento, same in zip(mine, there[key], strict=False):
                 db.run("UPDATE movimentos SET same_as = ?2 WHERE id = ?1", movimento, same)
-        # What an open fatura has and the one after it has not is asked no more.
-        db.run(
+        if until is None:
+            self._ask_no_more(extrato)
+
+    def _ask_no_more(self, extrato: int) -> None:
+        """What an open fatura has, and the one after it has not. All of them are counted by now."""
+        self._db.run(
             "DELETE FROM pending_entries WHERE status = 'open' AND movimento_id IN (SELECT m.id FROM movimentos m"
             " JOIN extratos e ON e.id = m.extrato_id JOIN extratos this ON this.id = ?1 AND this.conferencia_id = e.conferencia_id"
             f" WHERE e.cartao_id IS NOT NULL AND e.id <> ?1 AND {faturas.LEFT})",
@@ -844,10 +849,10 @@ class Conferencias:
             " AND extrato_id IN (SELECT id FROM extratos WHERE conferencia_id = ?1)",
             number,
         )
-        self._db.run("UPDATE extratos SET held = held + 2 WHERE conferencia_id = ?1", number)
         for row in rows:  # each finds only the ones before it
-            self._db.run("UPDATE extratos SET held = held - 2 WHERE id = ?1", row["id"])
-            self._count(row["id"])
+            self._count(row["id"], until=row["id"])
+        for row in rows:
+            self._ask_no_more(row["id"])
 
     def _compare_anew(self, number: int) -> None:
         """An extrato came into it. If it had gone through the others already it does so again."""

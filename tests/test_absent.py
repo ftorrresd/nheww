@@ -416,6 +416,18 @@ async def test_what_it_excluded_can_be_brought_back_for_as_long_as_it_can_be_und
     assert [one for one in before["transactions"] if one["id"] != coffee] == now["transactions"]
 
 
+async def test_it_says_until_when_one_can_be_brought_back(casa, ana):
+    number = await conta(ana)
+    shoes = await tell(casa, "2026-11-12", "60", "Loja Lua", conta=number)
+    dinner = await tell(casa, "2026-11-10", "120", "Cantina Lua", conta=number)
+    seen = await checked(casa, ana, nubank())
+    said = [(await answers(ana, seen, "exclude", one))["said"] for one in (shoes, dinner)]
+    assert said == [
+        "Excluído: Loja Lua, R$ 60,00. Dá para restaurar até 30 dias depois do fim da conferência.",
+        "Excluído: Cantina Lua, R$ 120,00. Dá para restaurar em até 30 dias.",  # the last one ends it
+    ]
+
+
 async def test_nothing_that_it_excluded_goes_while_it_is_open_and_all_of_it_does_30_days_after(casa, ana):
     number = await conta(ana)
     shoes = await tell(casa, "2026-11-12", "60", "Loja Lua", conta=number)

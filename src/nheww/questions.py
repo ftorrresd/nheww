@@ -30,7 +30,7 @@ from .inparcelas import Ahead, InParcelas, Row
 from .previstos import Previsto
 from .settling import FILED, New, may_be_new
 from .store import Store
-from .text import fmt_cents, normalize
+from .text import MONTHS, fmt_cents, normalize
 
 PLAIN = ("what_for", "unclear")  # all that is asked is what it was
 ONE_EACH = ("which", "expected", "twice", "ahead", "not_come")  # about one movimento and no other
@@ -176,7 +176,7 @@ class Asking:
         parcelas = InParcelas(self._store)
         its, rows = parcelas.rest(one)
         number, count = one.parcela or (1, 1)
-        month = _MONTHS[int((one.month or "0000-01")[5:]) - 1]
+        month = MONTHS[int((one.month or "0000-01")[5:]) - 1]
         said = f"A parcela {number} de {count} de {its.party}, {_reais(one.cents)}, não veio na fatura de {month}. "
         several = len(rows) > 1
         if one.draft.get("ahead") is None:
@@ -203,7 +203,7 @@ class Asking:
             (one,),
             said + paid,
             tuple(
-                Option(f"paid:{each}", "Nesta mesma" if each == one.month else f"Na de {_MONTHS[int(each[5:]) - 1]}", excludes=True)
+                Option(f"paid:{each}", "Nesta mesma" if each == one.month else f"Na de {MONTHS[int(each[5:]) - 1]}", excludes=True)
                 for each in parcelas.before(one)
             ),
         )  # fmt: skip
@@ -373,9 +373,8 @@ class Asking:
         return self._db.rows(
             "SELECT t.id, t.amount_cents, t.occurred_on, p.name AS party FROM json_each(?1) j"
             " JOIN transactions t ON t.id = j.value AND t.status = 'confirmed'"
-            " JOIN counterparties p ON p.id = t.counterparty_id WHERE NOT EXISTS (SELECT 1 FROM conciliacoes c"
-            " JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id WHERE c.transaction_id = t.id"
-            f" AND (m.cents < 0) = ?2 AND NOT {faturas.LEFT}) ORDER BY t.occurred_on, t.id",
+            f" JOIN counterparties p ON p.id = t.counterparty_id WHERE NOT EXISTS (SELECT 1 FROM {faturas.LISTED}"
+            " WHERE c.transaction_id = t.id AND (m.cents < 0) = ?2) ORDER BY t.occurred_on, t.id",
             [number for number in one.may_be if number not in one.isnt],
             one.cents < 0,
         )
@@ -542,9 +541,6 @@ def _of_what(those: Sequence[Waiting]) -> str:
     if party_of(those[0]) is None:
         return "Veio de quem, e por quê?" if those[0].cents > 0 else f"{were} para quem, e de quê?"
     return f"{were} de quê?"
-
-
-_MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")  # fmt: skip
 
 
 def _numbers(rows: Sequence[Row]) -> tuple[str, bool]:

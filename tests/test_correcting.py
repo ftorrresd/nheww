@@ -100,6 +100,12 @@ async def test_of_two_amounts_the_banks_is_kept_with_the_words_that_were_told(ca
     assert {"what": "Valor", "before": "R$ 45,00", "after": "R$ 45,90"} in last["changes"]
 
 
+def offered(seen: dict) -> list[int]:
+    """The lançamentos that the first question offers."""
+    question = seen["questions"][0]
+    return [int(one["code"].removeprefix("same:")) for one in [*question["answers"], *question["more"]] if one["code"].startswith("same:")]
+
+
 # Told of a shop where the bank has 12,00 on the 10th. It is nearly right: 7,00, a few days off.
 SOON = lunch_of("12.00", "10")
 
@@ -111,7 +117,7 @@ async def test_one_of_a_day_that_no_extrato_has_may_be_another_and_people_are_as
     casa.llm.settles = [says(SABOR_MINEIRO=lambda m: is_entry(m, told)), says(SABOR_MINEIRO=lambda m: is_doubt(m, "which", may_be=[told], counterparty="Sabor Mineiro"))]
     seen = await begin(casa, ana, await give(casa, ana, SOON, first="20261108", last="20261117"))
     assert "elsewhere" in casa.llm.settled[1][-1]["content"]  # it was refused
-    assert came(seen) == ["waits"] and [one["number"] for one in seen["movimentos"][0]["doubt"]["may_be"]] == [told]
+    assert came(seen) == ["waits"] and offered(seen) == [told]
     assert await entry(ana, told) == before
 
 
@@ -142,7 +148,7 @@ async def test_far_from_right_is_a_doubt_and_changes_nothing(casa, ana):
     assert "not near" in casa.llm.settled[1][-1]["content"]  # it was refused, and tried again
     assert (came(seen), seen["conferencia"]["step"], seen["conferencia"]["waits"]) == (["waits"], "asking", 1)
     doubt = seen["movimentos"][0]["doubt"]
-    assert doubt["why"] == "which" and [one["number"] for one in doubt["may_be"]] == [lunch]
+    assert doubt["why"] == "which" and offered(seen) == [lunch]
     assert await entry(ana, lunch) == before
     assert await figures(ana) | {"ledger": 0} == painel | {"ledger": 0}
 
@@ -209,7 +215,7 @@ async def test_the_figures_are_the_extratos_less_what_is_pending(casa, ana):
     spent = casa.store.db.value("SELECT sum(amount_cents) FROM transactions WHERE status = 'confirmed' AND kind = 'expense'")
     assert spent == 4590 + 3290 and "78,80" in json.dumps(await figures(ana))
     doubt = seen["movimentos"][2]["doubt"]
-    assert (doubt["why"], doubt["counterparty"], doubt["method"], doubt["may_be"]) == ("what_for", "Ronalda Souza", "pix", [])
+    assert (doubt["why"], doubt["counterparty"], doubt["method"], offered(seen)) == ("what_for", "Ronalda Souza", "pix", [])
 
 
 async def test_the_same_words_need_no_model_the_next_time(casa, ana):

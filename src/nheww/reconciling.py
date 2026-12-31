@@ -45,7 +45,6 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from decimal import Decimal
 from sqlite3 import Row
 from typing import Any, Literal
 
@@ -114,7 +113,7 @@ from .settling import (
     suspects,
 )
 from .store import Store
-from .text import normalize
+from .text import in_reais, normalize
 from .transfers import Transfers
 
 AT_ONCE = 20  # movimentos in one transaction
@@ -432,10 +431,8 @@ class Reconciling:
         taken = {
             (row["transaction_id"], bool(row["out"]))
             for row in self._db.rows(
-                "SELECT c.transaction_id, m.cents < 0 AS out FROM conciliacoes c"
-                " JOIN movimentos m ON m.id = c.movimento_id"
-                " JOIN extratos e ON e.id = m.extrato_id"
-                f" JOIN transactions t ON t.id = c.transaction_id WHERE t.occurred_on BETWEEN ?1 AND ?2 AND NOT {faturas.LEFT}",
+                f"SELECT c.transaction_id, m.cents < 0 AS out FROM {faturas.LISTED}"
+                " JOIN transactions t ON t.id = c.transaction_id WHERE t.occurred_on BETWEEN ?1 AND ?2",
                 earliest,
                 latest,
             )
@@ -498,10 +495,10 @@ class Reconciling:
             side = "to_conta" if row["kind"] == "transfer" and told.cents > 0 else "conta"
             # The bank says it: it is no guess of nheww's any more, that would follow whoever paid.
             changes = {f"{side}_id": movimento.conta}
-            if told.either_way and self._is_settled(told.id):
+            if told.either_way and faturas.is_listed(self._db, told.id):
                 day = movimento.day  # until now it had the day that its fatura has
         if abs(movimento.cents) != row["amount_cents"]:
-            changes["amount"] = _reais(movimento.cents)
+            changes["amount"] = in_reais(movimento.cents)
         if (
             cartao is None
             and not Facts(row["kind"], row["method"], None, None, row["cartao_id"]).has_conta
@@ -773,7 +770,7 @@ class Reconciling:
             and row["cartao_id"] in (None, cartao.id)
             and around(entered, one.day)
             and near(each.cents, one.cents)
-            and not self._is_settled(one.id)
+            and not faturas.is_listed(self._db, one.id)
         ]
         if len(told) > 1:
             self._wait(each, Doubt("which", tuple(one.id for one in told), cartao.name))
@@ -1011,7 +1008,8 @@ class Reconciling:
                 day=day,
                 is_party=lambda name: normalize(name) == party,
             )  # fmt: skip
-            if one.transaction_id not in each.isnt and not self._is_settled(one.transaction_id)
+            if one.transaction_id not in each.isnt
+            and not faturas.is_listed(self._db, one.transaction_id)
         ]
         if len(had) == 1 and not expected.surely:
             told = self._one_of(_entered(each), had[0])
@@ -1030,7 +1028,7 @@ class Reconciling:
             self._wait(each, Doubt("expected", counterparty=new.counterparty))
             return
         # Confirmed with a tap on another day, a previsto is a lançamento that no days would bring here.
-        there = [one for one in expected.recorded if not self._is_settled(one)]
+        there = [one for one in expected.recorded if not faturas.is_listed(self._db, one)]
         if there:
             self._wait(each, Doubt("which", tuple(there), new.counterparty))
             return
@@ -1069,7 +1067,7 @@ class Reconciling:
         called = cardwords.without_parcela if divided else str
         entry = store.add(
             kind=new.kind,
-            amount=_reais(each.cents),
+            amount=in_reais(each.cents),
             currency="BRL",
             occurred_on=self._parcelas.day(each),
             plan=self._parcelas.plan(self._parcelas.line(entered)) if divided else None,
@@ -1107,15 +1105,6 @@ class Reconciling:
             return {"conta_id": each.conta}
         left, reached = (new.other, each.conta) if each.cents > 0 else (each.conta, new.other)
         return {"conta_id": left, "to_conta_id": reached, "cartao_id": new.cartao}
-
-    def _is_settled(self, entry: int) -> bool:
-        return bool(
-            self._db.value(
-                "SELECT 1 FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id"
-                f" WHERE c.transaction_id = ?1 AND NOT {faturas.LEFT}",
-                entry,
-            )
-        )
 
     def _wait(self, each: Seen, doubt: Doubt, waits_for: int | None = None) -> None:
         ask(self._db, each, doubt, waits_for=waits_for)
@@ -1221,8 +1210,8 @@ class Reconciling:
         return {
             row["transaction_id"]
             for row in self._db.rows(
-                "SELECT DISTINCT c.transaction_id FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id"
-                f" WHERE COALESCE(e.conta_id, -e.cartao_id) = ?1 AND c.transaction_id IN (SELECT value FROM json_each(?2)) AND NOT {faturas.LEFT}",
+                f"SELECT DISTINCT c.transaction_id FROM {faturas.LISTED}"
+                " WHERE COALESCE(e.conta_id, -e.cartao_id) = ?1 AND c.transaction_id IN (SELECT value FROM json_each(?2))",
                 conta,
                 json.dumps(list(entries)),
             )
@@ -1326,7 +1315,7 @@ class Reconciling:
                 self._after(number)
                 if what == "move":
                     [entry] = those
-                    if self._is_settled(entry):
+                    if faturas.is_listed(self._db, entry):
                         there = "found"
                     elif self._absent.again(number, entry):
                         there = "absent"
@@ -1617,15 +1606,13 @@ class Reconciling:
             if exclude is None:
                 raise NotOffered
             exclude([second], first, number)
-        elif "to_or_from" in doubt.draft:
-            self._transfers.refuse(doubt.movimento, second, self.left(number))
-        elif (told := self._one_of(_entered(doubt), second)) and told.cents == doubt.cents:
-            self._transfers.refuse(doubt.movimento, second, self.left(number))
-            self._store.settle_pending(doubt.id, "recorded", person, None, second)
-            self._link(number, _entered(doubt), told, "person", person)
-            return second
         else:
             self._transfers.refuse(doubt.movimento, second, self.left(number))
+            told = self._one_of(_entered(doubt), second)
+            if "to_or_from" not in doubt.draft and told and told.cents == doubt.cents:
+                self._store.settle_pending(doubt.id, "recorded", person, None, second)
+                self._link(number, _entered(doubt), told, "person", person)
+                return second
         if (other := doubt.draft.get("to_or_from")) is not None:  # they had said which conta it was
             again = waiting(self._db, doubt.id)
             new = New(
@@ -1715,7 +1702,9 @@ class Reconciling:
             may_be += [
                 one
                 for one in expected.recorded
-                if one not in may_be and one not in doubt.isnt and not self._is_settled(one)
+                if one not in may_be
+                and one not in doubt.isnt
+                and not faturas.is_listed(self._db, one)
             ]
             if may_be:
                 self._ask_instead(replace(said, why="which", may_be=tuple(may_be)))
@@ -1774,7 +1763,7 @@ def ask(db: Database, each: Seen, doubt: Doubt, *, waits_for: int | None = None)
     kind = None if doubt.why in MOVES else came_in if each.cents > 0 else "expense"
     draft = {
         "kind": kind,
-        "amount": str(_reais(each.cents)),
+        "amount": str(in_reais(each.cents)),
         "currency": "BRL",
         "date": str(each.day),
         "counterparty": doubt.counterparty,
@@ -1813,10 +1802,6 @@ def _unmatched(new: Iterable[Row], old: Iterable[Row]) -> tuple[list[Row], list[
                 there.remove(twin)
                 break
     return here, there
-
-
-def _reais(cents: int) -> Decimal:
-    return Decimal(abs(cents)) / 100
 
 
 def _entered(each: Seen | Waiting) -> Entered:

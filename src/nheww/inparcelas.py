@@ -26,7 +26,6 @@ from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from decimal import Decimal
 from functools import cached_property
 from statistics import median_low
 from typing import Any, Literal
@@ -40,6 +39,7 @@ from .parcelas import Parcela, Plan, begun, day_of
 from .previstos import months_after
 from .settling import Candidate
 from .store import Store
+from .text import in_reais
 
 MOST_MONTHS = 6  # faturas offered as the one on which a parcela was paid before
 PART = 0.6  # what is paid ahead costs at least so much of what was left
@@ -227,9 +227,9 @@ class InParcelas:
             rows[row["purchase_id"]].append(row)
         seen: dict[int, list[Any]] = defaultdict(list)
         for row in self._db.rows(
-            "SELECT t.purchase_id, t.id, m.occurred_on, m.called, m.parcela, e.month FROM transactions t JOIN conciliacoes c ON c.transaction_id = t.id"
-            " JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id"
-            f" WHERE t.purchase_id IS NOT NULL AND m.cents < 0 AND e.month IS NOT NULL AND NOT {faturas.LEFT}"
+            "SELECT t.purchase_id, t.id, m.occurred_on, m.called, m.parcela, e.month"
+            f" FROM {faturas.LISTED} JOIN transactions t ON t.id = c.transaction_id"
+            " WHERE t.purchase_id IS NOT NULL AND m.cents < 0 AND e.month IS NOT NULL"
         ):
             seen[row["purchase_id"]].append(row)
         found = []
@@ -280,8 +280,7 @@ class InParcelas:
                 " WHERE t.status = 'confirmed' AND t.kind = 'expense' AND t.currency = 'BRL' AND COALESCE(q.parcelas, 1) = 1"
                 " AND t.method IN ('credit_card', 'unknown') AND (t.cartao_id IS NULL OR t.cartao_id = ?1)"
                 " AND (t.occurred_on BETWEEN ?2 AND ?3 OR t.occurred_on BETWEEN ?4 AND ?5)"
-                " AND NOT EXISTS (SELECT 1 FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id"
-                f" WHERE c.transaction_id = t.id AND NOT {faturas.LEFT}) ORDER BY t.id",
+                f" AND NOT EXISTS (SELECT 1 FROM {faturas.LISTED} WHERE c.transaction_id = t.id) ORDER BY t.id",
                 line.cartao.id,
                 since - timedelta(days=AROUND),
                 until + timedelta(days=AROUND),
@@ -506,7 +505,7 @@ class InParcelas:
                 )
         assert fit.row is not None  # noqa: S101 - it does not lack
         if fit.row.cents != line.cents:
-            changes = changes | {"amount": _reais(line.cents)}
+            changes = changes | {"amount": in_reais(line.cents)}
         moves = day != fit.row.day
         store.correct(fit.row.id, changes, day=day if moves else None, time="none" if moves else None, conferencia=conferencia, by=by)  # fmt: skip
         return fit.row.id
@@ -618,7 +617,7 @@ class InParcelas:
             exclude([row.id for row in one.rows[1:]], conferencia)
         self._store.correct(
             entry,
-            changes | {"amount": _reais(each.cents)},
+            changes | {"amount": in_reais(each.cents)},
             day=each.day,
             time="none",
             conferencia=conferencia,
@@ -833,7 +832,3 @@ def _told_plain(line: Line, one: _Plain) -> Fit | None:
     if near(line.cents, one.cents):
         return Fit("one", one.id, one.cents, one.day, False, (3, 0 if shop else 1, 0, days, 0, one.id), same_shop=shop)  # fmt: skip
     return None
-
-
-def _reais(cents: int) -> Decimal:
-    return Decimal(abs(cents)) / 100

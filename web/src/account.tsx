@@ -296,7 +296,7 @@ function Remembered() {
 const KEPT: [string, string][] = [
   [
     "Lançamentos",
-    "Ficam para sempre. Se alguém excluir um, dá para restaurar em até 30 dias. Depois disso, ele é apagado de vez.",
+    "Ficam para sempre. Se alguém excluir um, dá para restaurar em até 30 dias, ou enquanto der para desfazer a conferência em que ele foi excluído. Depois disso, ele é apagado de vez.",
   ],
   ["Contas e cartões", "Continuam guardados mesmo depois de removidos, com os números que vocês escreveram."],
   [

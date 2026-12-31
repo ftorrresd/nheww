@@ -40,6 +40,16 @@ LEFT = (
     f"({OVER} AND NOT EXISTS (SELECT 1 FROM movimentos s WHERE s.same_as = m.id)"
     " AND NOT EXISTS (SELECT 1 FROM conciliacoes l WHERE l.by_twin = m.id))"
 )
+# What is on an extrato: `c.transaction_id` is there as the movimento `m` of `e`. For a FROM, which goes on with JOIN or WHERE.
+LISTED = (
+    "conciliacoes c JOIN movimentos m ON m.id = c.movimento_id"
+    f" JOIN extratos e ON e.id = m.extrato_id AND NOT {LEFT}"
+)
+
+
+def is_listed(db: Database, entry: int) -> bool:
+    """Is some movimento this lançamento? Of a transferência one side is enough."""
+    return bool(db.value(f"SELECT 1 FROM {LISTED} WHERE c.transaction_id = ?1", entry))
 
 
 @dataclass(frozen=True)

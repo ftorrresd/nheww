@@ -26,8 +26,9 @@ from typing import Any
 
 from .conferencias import Seen
 from .db import Database
-from .previstos import MONTHS, month_of
+from .previstos import month_of
 from .store import Store
+from .text import MONTHS
 
 
 @dataclass(frozen=True)

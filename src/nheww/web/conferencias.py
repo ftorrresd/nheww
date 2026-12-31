@@ -251,7 +251,6 @@ def routes(
         names = {each.conta: each.name for each in found.extratos}
         doubts = {one.id: one for one in conferencias.all_waiting(db, found.id)}
         numbers = {m.entry for m in there if m.entry}
-        numbers |= {number for one in doubts.values() for number in one.may_be}
         not_there = conferencias.absent(db, found.id)
         numbers |= {one.entry for one in not_there}
         stayed = undoing.stayed(db, found.id)
@@ -288,7 +287,7 @@ def routes(
                         invested=one.entry is not None
                         and bankwords.apart(one.text, ()) == "invested",
                         was=_was(one),
-                        doubt=_doubt(doubts[one.doubt], shown) if one.doubt in doubts else None,
+                        doubt=_doubt(doubts[one.doubt]) if one.doubt in doubts else None,
                         left_out=one.left_out,
                         held=one.held,
                     )
@@ -398,9 +397,9 @@ def routes(
             first = await store.person(exc.by) if exc.by else None
             raise HTTPException(409, TAKEN_ENTRY.format(first.name) if first else NOT_LISTED) from exc  # fmt: skip
         shown = conferencia_shown(store, the(number))
-        return answer(AnswerDone(said=_said_of(sent, done), conferencia=shown))
+        return answer(AnswerDone(said=_said_of(sent, done, shown.step), conferencia=shown))
 
-    def _said_of(sent: AbsentAnswered, done: AboutAbsent) -> str:
+    def _said_of(sent: AbsentAnswered, done: AboutAbsent, step: str) -> str:
         if len(done.entries) > 1:
             return f"{len(done.entries)} lançamentos mantidos."
         [entry] = store.entries(done.entries)
@@ -408,7 +407,12 @@ def routes(
         if sent.answer == "keep":
             return f"Mantido: {what}."
         if sent.answer == "exclude":
-            return f"Excluído: {what}. Dá para restaurar em até 30 dias."
+            until = (
+                "em até 30 dias"
+                if step == "finished"
+                else "até 30 dias depois do fim da conferência"
+            )
+            return f"Excluído: {what}. Dá para restaurar {until}."
         to = sent.to or 0
         name = db.value("SELECT name FROM contas WHERE id = ?1 UNION ALL SELECT name FROM cartoes WHERE id = -?1", to)  # fmt: skip
         file = "na fatura" if to < 0 else "no extrato"
@@ -627,7 +631,7 @@ def _absent(
     ]  # fmt: skip
 
 
-def _doubt(one: conferencias.Waiting, shown: dict[int, Entry]) -> Doubt:
+def _doubt(one: conferencias.Waiting) -> Doubt:
     return Doubt(
         id=one.id,
         why=one.why,
@@ -642,7 +646,6 @@ def _doubt(one: conferencias.Waiting, shown: dict[int, Entry]) -> Doubt:
         method=one.method,
         conta=one.conta if one.conta > 0 else None,
         cartao=conferencias.cartao_of(one.conta),
-        may_be=[shown[number] for number in one.may_be if number in shown],
     )
 
 

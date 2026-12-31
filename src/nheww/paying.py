@@ -36,10 +36,6 @@ class Missing:
     due: date
 
 
-def by_conta(one: Seen) -> bool:
-    return one.conta > 0 and one.cents < 0 and bankwords.apart(one.text, ()) == "fatura"
-
-
 def by_cartao(one: Seen) -> bool:
     return one.conta < 0 and one.cents > 0 and cardwords.pays(one.text)
 

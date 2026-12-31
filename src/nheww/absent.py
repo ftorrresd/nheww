@@ -142,7 +142,7 @@ class _Looking:
             " WHERE t.id = ?1 AND t.status = 'confirmed' AND t.kind <> 'refund' AND t.currency = 'BRL'",
             entry,
         )
-        if row is None or row["parcelas"] > 1 or self._is_there(row):
+        if row is None or row["parcelas"] > 1 or faturas.is_listed(self._db, row["id"]):
             return None
         whose = self._whose(row)
         if not whose or not all(self._has_all_of(conta, row["occurred_on"]) for conta in whose):
@@ -261,16 +261,6 @@ class _Looking:
         return False
 
     # --- what is known of it ---
-
-    def _is_there(self, row: Row) -> bool:
-        """Is some movimento this lançamento? Of a transferência one side is enough."""
-        return bool(
-            self._db.value(
-                "SELECT 1 FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id"
-                f" WHERE c.transaction_id = ?1 AND NOT {faturas.LEFT}",
-                row["id"],
-            )
-        )
 
     def _was_listed(self, entry: int, whose: Collection[int]) -> bool:
         """In another conferência, for one of these contas. One that was moved since is of another."""

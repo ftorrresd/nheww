@@ -60,14 +60,14 @@ that must always hold are code, and the model is only told that they exist:
 
 | Rule | Where it is enforced |
 |---|---|
-| Only a person excludes an entry | `exclusion.py` does it, for a logged-in device; `web/entries.py` is what calls it, and nothing that runs the model imports it. The model's `offer_exclusion` puts a button in the conversa and no more |
+| Only a person excludes an entry | `exclusion.py` does it, for a logged-in device; `web/entries.py` calls it, and so does `web/conferencias.py`, for a tap on what a conferência asks. Nothing that runs the model imports it. The model's `offer_exclusion` puts a button in the conversa and no more |
 | Only a person undoes a conferência | `undoing.py` does it, for a logged-in device; `web/conferencias.py` is what calls it, and nothing that runs the model imports it |
 | Only whoever wrote a message deletes it | `deletion.py` does it, for the device that person is logged in with, through `Engine.withdraw`. No tool of the model reaches it |
 | Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
 | Only a person creates, changes or ends a fixo | `fixos.py` does it, for a logged-in device; `web/fixos.py` is what calls it, and nothing that runs the model imports it. The model's `offer_fixo` puts a button in the conversa and no more |
 | Only a person creates, changes or removes a cota | `web/cotas.py`, for a logged-in device; no tool of the model does it |
 | Only a person registers, changes or removes a conta or a cartão | `web/contas.py` and `web/cartoes.py`, for a logged-in device; no tool of the model does it |
-| The agência and the whole number of a conta never reach the model | `prompts.py` (`_conta_line`) writes the name, the bank, the owners and the last four digits, and there is no other way: the model's queries see only `ledger`, and `audit_log` gets no number. `tests/test_contas.py` looks at everything that is sent |
+| The agência and the whole number of a conta never reach the model | `prompts.py` (`_conta_line`) writes the name, the bank, the owners and the last four digits. The text of an extrato is masked before the model sees it or a line of it is kept (`recognising.hidden`), whatever kind of file it came in. The model's queries see only `ledger`, and `audit_log` gets no number. `tests/test_contas.py` looks at everything that is sent. **But for a picture:** a photo, a screenshot or a scanned page has no text to mask, so the model that reads it sees what is on it, and what it reads is masked after that |
 | Only a person removes a meta, or excludes what was put into one | `exclusion.py`, for a logged-in device; `web/metas.py` is what calls it, and nothing that runs the model imports it |
 | No more leaves a meta than was put into it | `metas.py`: every change adds it all up again in its own transaction, and is undone when the sum would be below zero |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
@@ -1581,7 +1581,8 @@ in one answer, and the entry appears with the button. A "sim" in the conversa do
 receipt that asks for it gets, at worst, a button nobody presses.
 
 **After the 30 days** the scheduler erases the entry, its history and its receipt
-(`exclusion.erase_final`). What pointed at them stays and says so: the items that showed it are a
+(`exclusion.erase_final`). What a conferência asked about and somebody excluded stays for as long as that conferência can be undone, because undoing brings it back: while it
+is open, and for 30 days after it ended (`exclusion.restorable_until`). The app says that day. What pointed at them stays and says so: the items that showed it are a
 notice, with their place and the quotes of them; its line in a report says that it was erased; the
 lines of a long document have the outcome `erased`, without their text. What was known of it while it was
 pending goes too, with nheww's questions about it, wherever it asked them. The audit log keeps that a tool
@@ -1887,7 +1888,7 @@ extrato, a fatura or something else, whether the words with it only ask somethin
 - **Which conta:** its number decides when the file has one, by the program alone. Else the bank and the words that came with it. When one conta fits, it is that one; when several do, the item has a
   button for each, while the file is being read. When none does, people are offered to register it.
 - **A new conta** (`recognising.proposed`): bank, agência, number, kind and holder, as the file says them, are kept with the reading (`readings.proposed`) and fill in the form of a conta. The whole number goes
-  in the answer to that form and nowhere else: not to a model, not into the conversa, and no device keeps it. Who it belongs to is filled in when the first name of the holder is the name of one person.
+  in the answer to that form and nowhere else: not into the conversa, not to a model (but for a picture, which has no masked text: the model that reads it sees what is on it), and no device keeps it. Who it belongs to is filled in when the first name of the holder is the name of one person.
   Only a person makes the conta, by saving. The extrato gets it in the same transaction (`Readings.registered`), and so do the others that say the same number, and those whose conta is registered on its own page.
   "Agora não" closes the form, and that extrato waits.
 - **A new cartão** is proposed in the same way, by a fatura that says the last four digits. Once it is registered the fatura is read and compared like any other.
@@ -1965,16 +1966,22 @@ nearest in days gets it. With two lançamentos that fit, neither: nothing is gue
   whose conta is known is a movimento of that conta, so it has two conciliações when both extratos are sent.
 - **In the history** of the lançamento it is a row of its own ("Conferido com o extrato"), which leads to the conferência. Nobody is notified of it.
 
-**What becomes of a movimento,** in this order. Only the last step costs anything:
+**What becomes of a movimento,** in this order (`Reconciling._compare_some`). After whatever was done it begins again, and only step 9 costs anything:
 
 1. An earlier extrato of the conta had it: it is what that one came to, and a doubt that waited there waits here instead. A day has as many movimentos of an amount as the extrato that has the most of them. Neither
    the words nor `FITID` are compared, because both change between two files.
-2. It is certainly a lançamento, as above. Two coffees of one day, told twice, are paired in order (`comparing.equal`).
-   But first, before 2: it is money that people told for a meta, or that only changed place (see "Money that only changed place"). What that is still at, no other step takes for something else.
-3. It is a yield, something that the bank took back itself, or something that the casa expects: see below.
-4. The words say that it is a fatura being paid, or perhaps cash or somebody of the casa: a doubt, unless there is a rule that knows it. As a gasto or a receita these would be wrong in the figures.
-5. The words were seen before and always meant one contraparte: its nearly right lançamento is corrected, or a new one gets the categoria that everything of that contraparte has.
-6. The model says, 10 at a time: this lançamento, a new one, or a doubt.
+2. It is money that people told for a meta, or that only changed place (see "Money that only changed place"). What that is still at, no other step takes for something else.
+3. It is a parcela of a purchase that was told, or that another fatura had (see "The bank's fatura").
+4. It is certainly a lançamento, as above. Two coffees of one day, told twice, are paired in order (`comparing.equal`).
+5. The bank took it back itself: both movimentos are nothing.
+6. On a fatura: a payment, parcelas paid at once, an anuidade or another charge of the bank, or an estorno whose purchase is there. On an extrato: a yield.
+7. People said before what these very words are, or the casa expects it: see below.
+8. The words say that it is a fatura being paid, or perhaps cash or somebody of the casa: a doubt, unless there is a rule that knows it. As a gasto or a receita these would be wrong in the figures. Otherwise, when the words always
+   meant one contraparte, its nearly right lançamento is corrected, or a new one gets the categoria that everything of that contraparte has.
+9. The model says, 10 at a time: this lançamento, a new one, or a doubt.
+10. With nothing left to settle, the parcelas that a closed fatura should have and has not are asked about (`not_come`), and last what people told and no extrato has is listed (`absent`): an answer to anything else may still find one of them.
+
+Whoever ends it while it compares leaves what nheww had not come to as a doubt ("unclear"), so that all of it stays as a lançamento pendente (`Reconciling.end`).
 
 **What the casa expects** (#85). The program finds a previsto by itself when the bank writes the whole name of its contraparte, with the amount and about the day that `match` asks for; of a name of one word, or an amount that varies, only one
 of the two may be loose (`confirming.named`). Otherwise the model says who it is, and is told whom the casa expects to pay. Then `Reconciling._add` decides:
@@ -2000,8 +2007,8 @@ same way, up to three days later. In the extrato of a poupança or an investment
 
 - **Two sides** are the same amount, out of one conta of the casa and into another, at most one working day apart, whichever bank entered it first (a TED of Friday that arrives on Monday, a Pix of Saturday that one bank enters on Monday). Weekends and national holidays are no
   working days (`bankdays.py` works them out, the movable ones from Easter, with no dependency). Holidays of a state or a city are taken for working days, so a side that arrives after one may stay apart. What each bank says of the other side has to fit: a
-  Pix to Ronalda is not the 80 that Bruno got that day. A pair is certain when nothing else can be either of the two. Two of 500 between the same contas on one day are two, and which goes with which changes nothing. When it is not certain, one question
-  is asked, about the side that went out, and the other side waits for that answer (`draft.waits_for`).
+  Pix to Ronalda is not the 80 that Bruno got that day. A pair is certain when nothing else can be either of the two. It is not when the two are of different days, one bank names nobody, and whoever the other names has another conta of which no extrato has those days: it may have come from there. With every extrato sent, nobody is asked that. Two of 500 between the same contas on one day are two, and which goes with which changes nothing. When it is not certain, one question
+  is asked, about the side that went out, or about the one that names nobody, and the other side waits for that answer (`draft.waits_for`).
 - **One side.** The name decides, and nobody is asked: all of the holder's name, or two whole words of it with no other name after them. The middle may be cut to initials, or left out. "BRUNO L", a longer name than the holder's, or the name of a contraparte that
   the casa pays is asked about once and then remembered. The holders of a conta that has none written are its people, by their other contas and their logins. The conta on the other side is the only one that person has; of several, the one at the bank that is written there, and otherwise it stays empty.
   One whose own extrato covers those days and has nothing of it is not it. All that is nheww's guess (`*_filled`), so the extrato of another conta corrects it.
@@ -2130,7 +2137,7 @@ handled in `exclusion._erase`. What reads conferências or extratos leaves out t
 
 **The form** of a lançamento with a conciliação says under the amount and the day that they came from the extrato, or what the extrato has when they differ. They can be changed all the same.
 
-**What is kept** of the bank's words has a CPF without its first and last digits, and the last four of the number of a conta. A CNPJ stays. When a message is deleted, its
+**What is kept** of the bank's words has a CPF without its first and last digits, and the last four of the number of a conta. The agência is hidden next to such a number, and of a conta of the casa wherever it is. A CNPJ stays. When a message is deleted, its
 extratos that were not compared yet go. With the last of them, or when somebody taps "Descartar tudo" before it begins, the conferência goes, and its item says so. What was compared stays.
 
 ### Cartões and faturas

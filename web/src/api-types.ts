@@ -449,7 +449,6 @@ export interface Doubt {
   method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
   conta: number | null;
   cartao: number | null;
-  may_be: Array<Entry>;
 }
 
 export interface Ending {

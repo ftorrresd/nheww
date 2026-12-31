@@ -15,7 +15,7 @@
 --   Fixos            fixos, fixo_terms, previstos, fixo_offers
 --   Cotas            cotas, cota_terms, cota_categories, cota_alerts
 --   Metas            metas, savings, saving_changes
---   Conferências     conferencias, extratos, movimentos, conciliacoes, stayed, readings, reading_lines
+--   Conferências     conferencias, extratos, movimentos, conciliacoes, not_come, absent, stayed, readings, reading_lines
 --
 -- Conventions, because SQLite has few types of its own:
 --   ids        INTEGER PRIMARY KEY AUTOINCREMENT: never given again, even after a delete.
@@ -432,7 +432,8 @@ CREATE TABLE counterparties (
 -- ===== Contas ======================================================================================
 
 -- The accounts the casa has at banks. The agência and the number are as people wrote them, and '' until
--- somebody does; contas.py says when two are the same. nheww's model is never shown either of them.
+-- somebody does; contas.py says when two are the same. nheww's model is never shown either of them, only the
+-- last four digits of the number.
 CREATE TABLE contas (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
@@ -538,8 +539,9 @@ CREATE TABLE purchases (
 -- `kind`: a 'refund' is an estorno, money that was given back for a purchase. The amount is positive in
 -- all of them, and what each does to a figure is said once, in db.py (COUNTS, SPENT, RECEIVED).
 --
--- `status`: 'void' is one that a person excluded, at `excluded_at`. It can be brought back for 30 days,
--- and then its row goes for good (exclusion.py).
+-- `status`: 'void' is one that a person excluded, at `excluded_at`. It can be brought back for 30 days, or
+-- for as long as the conferência that asked about it can be undone, and then its row goes for good
+-- (exclusion.py).
 CREATE TABLE transactions (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     kind            TEXT NOT NULL CHECK (kind IN ('expense', 'income', 'transfer', 'refund')),
@@ -633,16 +635,17 @@ CREATE INDEX entry_changes_purchase_idx ON entry_changes (purchase_id, id) WHERE
 CREATE INDEX entry_changes_notified_idx ON entry_changes (id) WHERE notified = 0;
 CREATE INDEX entry_changes_conferencia_idx ON entry_changes (conferencia_id) WHERE conferencia_id IS NOT NULL;
 
--- What somebody told and nheww cannot record yet, because a detail is missing. It is no lançamento: it
--- is in no total and in nothing that reads `transactions`. It waits for as long as it takes, and ends as
--- a lançamento or discarded.
+-- What somebody told and nheww cannot record yet, because a detail is missing; and a movimento that nobody
+-- told, or that may be several things, of which people have to say what it is. It is no lançamento: it is in no
+-- total and in nothing that reads `transactions`. It waits for as long as it takes, and ends as a lançamento or
+-- discarded.
 CREATE TABLE pending_entries (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     -- Its line: an item of the conversa, which stays where it is and shows what became of it. One that an
     -- extrato told has none, and is on the page of the conferência.
     message_id     INTEGER UNIQUE REFERENCES messages (id),
     thread_id      INTEGER REFERENCES threads (id),
-    -- Of one that an extrato told: the movimento, why a person has to say what it is (settling.Why), and the
+    -- Of one that an extrato told: the movimento, why a person has to say what it is (conferencias.Why), and the
     -- lançamentos it may be, by number.
     movimento_id   INTEGER UNIQUE REFERENCES movimentos (id) ON DELETE CASCADE,
     why            TEXT,
@@ -937,14 +940,14 @@ CREATE INDEX extratos_conta_idx ON extratos (conta_id, last_day);
 CREATE INDEX extratos_cartao_idx ON extratos (cartao_id, month) WHERE cartao_id IS NOT NULL;
 CREATE INDEX extratos_attachment_idx ON extratos (attachment_id) WHERE attachment_id IS NOT NULL;
 
--- What the bank says happened, as it says it: nothing changes a row, and it is kept for good. It is no
+-- What the bank says happened, as it says it. Nothing changes what a row says, and it is kept for good. It is no
 -- lançamento, and in no figure.
 CREATE TABLE movimentos (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     extrato_id  INTEGER NOT NULL REFERENCES extratos (id) ON DELETE CASCADE,
     occurred_on DATE NOT NULL,      -- the day the bank entered it
     cents       INTEGER NOT NULL CHECK (typeof(cents) = 'integer' AND cents <> 0),   -- below 0: it went out
-    text        TEXT NOT NULL,      -- the bank's words, without what is of nobody else's business (extrato.py)
+    text        TEXT NOT NULL,      -- the bank's words, without what is of nobody else's business (extrato.masked, recognising.hidden)
     -- And without what is another one each time (bankwords.called), '' when they name nobody. What the lançamentos with
     -- the same one were tells who that is and what it is for: nothing else has to be kept with a contraparte.
     called      TEXT NOT NULL,
@@ -1048,7 +1051,7 @@ CREATE TABLE readings (
 CREATE INDEX readings_conferencia_idx ON readings (conferencia_id);
 CREATE INDEX readings_attachment_idx ON readings (attachment_id);
 
--- Its lines, without what is of nobody else's business (extrato.masked). Each belongs to one movimento, or is accounted for
+-- Its lines, without what is of nobody else's business (recognising.hidden). Each belongs to one movimento, or is accounted for
 -- in another way, once.
 CREATE TABLE reading_lines (
     reading_id    INTEGER NOT NULL REFERENCES readings (id) ON DELETE CASCADE,

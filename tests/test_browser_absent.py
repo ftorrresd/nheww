@@ -75,7 +75,7 @@ async def test_twelve_are_answered_one_by_one_and_then_together(nu, new_page, sc
     first = those(page).first
     await button(first, "Excluir").click()
     dialog = page.get_by_role("alertdialog", name="Excluir este lançamento?")
-    await expect(dialog).to_contain_text("Dá para restaurar em até 30 dias.")
+    await expect(dialog).to_contain_text("Ele sai de todas as contas. Dá para restaurar até 30 dias depois do fim da conferência.")
     await expect(button(dialog, "Cancelar")).to_be_focused()
     await looks("excluding")
     await button(dialog, "Cancelar").click()

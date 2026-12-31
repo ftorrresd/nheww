@@ -968,7 +968,7 @@ class Doubt(Wire):
     """A pending lançamento that an extrato told: a person completes it, with the form, or throws it away."""
 
     id: int
-    # "which": it may be one of `may_be`; "what_for": nobody knows what it was; "expected": it seems to be a fixo; "ahead": parcelas paid at once; "unclear";
+    # "which": it may be one that was told; "what_for": nobody knows what it was; "expected": it seems to be a fixo; "ahead": parcelas paid at once; "unclear";
     # the others are what the bank's words say, and are none of what people buy or earn.
     why: Literal[
         "fatura",
@@ -987,7 +987,6 @@ class Doubt(Wire):
     method: Method
     conta: int | None  # whose extrato it is on
     cartao: int | None  # or whose fatura
-    may_be: list[Entry]
 
 
 class MovimentoShown(Wire):

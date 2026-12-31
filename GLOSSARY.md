@@ -74,10 +74,17 @@ _Avoid_: nota, anexo (any file somebody sends)
 
 **Lançamento pendente**:
 What somebody told and cannot be a lançamento yet, because a detail is missing or because what they said
-and the comprovante give different days. It is in no total. It
+and the comprovante give different days; also a movimento that nobody told, or that may be several things,
+until somebody says what it is. It is in no total. It
 waits until someone gives the detail, and becomes a lançamento, or until someone discards it.
 "Pending entry" is its English rendering.
 _Avoid_: draft, previsto (that one has not happened yet), pending movimento
+
+**Dúvida**:
+What nheww cannot say by itself of a movimento, with the reason why: it may be a lançamento that was told, or somebody of the casa,
+or nobody knows what for it was. People answer it, and until then the movimento is a lançamento pendente. One question may be about
+several. "Doubt" in the code; "Por responder" in the app.
+_Avoid_: error, exception, question (what a person sees of one or more of them)
 
 **Contraparte**:
 The shop, company or person on the other side of a lançamento: who was paid, or who paid. Every

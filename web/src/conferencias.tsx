@@ -942,7 +942,7 @@ function Absents({ panel, one, today, several, absent, said, onEdit }: AbsentsPr
             onEdit={onEdit}
             onOpen={(opened) => panel.hold(opened)}
             under={said ? each.by && `${each.by} ${said === "kept" ? "manteve" : "excluiu"}.` : several && whereNot(each)}
-            after={!said && <About one={each} conferencia={one.id} onDone={done(n)} />}
+            after={!said && <About one={each} conferencia={one.id} over={over} onDone={done(n)} />}
           />,
         ])}
       </ul>
@@ -958,7 +958,7 @@ function whereNot({ contas, fatura }: AbsentShown): string {
 }
 
 /** The three answers to one of them. Excluding asks once more, as everywhere. */
-function About({ one, conferencia, onDone }: { one: AbsentShown; conferencia: number; onDone: (done: AnswerDone) => void }) {
+function About({ one, conferencia, over, onDone }: { one: AbsentShown; conferencia: number; over: boolean; onDone: (done: AnswerDone) => void }) {
   const { busy, error, act } = useActing();
   const [asking, setAsking] = useState<"exclude" | "move">();
   const start = { exclude: useRef<HTMLButtonElement>(null), move: useRef<HTMLButtonElement>(null) };
@@ -980,7 +980,7 @@ function About({ one, conferencia, onDone }: { one: AbsentShown; conferencia: nu
   if (asking === "exclude") {
     return (
       <>
-        <Asking entry={entry} busy={busy} onExclude={() => send("exclude")} onStay={() => setAsking(undefined)} />
+        <Asking entry={entry} until={over ? undefined : "até 30 dias depois do fim da conferência"} busy={busy} onExclude={() => send("exclude")} onStay={() => setAsking(undefined)} />
         {problem}
       </>
     );

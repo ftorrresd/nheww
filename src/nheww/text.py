@@ -131,6 +131,11 @@ def fmt_cents(cents: int) -> str:
     return f"{'-' if cents < 0 else ''}{whole},{abs(cents) % 100:02d}"
 
 
+def in_reais(cents: int) -> Decimal:
+    """-123456 -> 1234.56: how much it is, whichever way it went."""
+    return Decimal(abs(cents)) / 100
+
+
 def shortened(text: str, longest: int = 80) -> str:
     """On one line, and cut when it is long."""
     line = " ".join(text.split())
@@ -285,7 +290,7 @@ def fmt_day(day: date | str) -> str:
     return f"{day:%d/%m/%Y}"
 
 
-_MONTHS = (
+MONTHS = (
     "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
     "agosto", "setembro", "outubro", "novembro", "dezembro",
 )  # fmt: skip
@@ -295,7 +300,7 @@ def day_in_words(day: date, today: date) -> str:
     """ "30 de novembro", with the year when it is not today's: for words that are read later, when
     "ontem" would be another day. The app has the same (dayName in web/src/periods.ts)."""
     year = "" if day.year == today.year else f" de {day.year}"
-    return f"{day.day}{'º' if day.day == 1 else ''} de {_MONTHS[day.month - 1]}{year}"
+    return f"{day.day}{'º' if day.day == 1 else ''} de {MONTHS[day.month - 1]}{year}"
 
 
 def entry_card(entry: Mapping[str, Any]) -> str:
