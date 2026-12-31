@@ -618,6 +618,9 @@ form.dates .error {
 .painel > .conferencia > section {
   margin-top: 28px;
 }
+.conferencia .missing-fatura {
+  margin-top: 10px;
+}
 .conferencia .wrong {
   margin-top: 6px;
 }

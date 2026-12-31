@@ -108,10 +108,7 @@ function Source({ one }: { one: FaturaShown }) {
   return (
     <>
       <p class="note">
-        {open && !checked ? "Uma parcial desta fatura está em conferência. O total é calculado pelo que está registrado." : how}{" "}
-        <a class="link" href={`#/painel/conferencia/${sent.conferencia}`}>
-          Ver a conferência
-        </a>
+        {open && !checked ? "Uma parcial desta fatura está em conferência. O total é calculado pelo que está registrado." : how}
       </p>
       {waits > 0 && (
         <p class="note">
@@ -127,6 +124,9 @@ function Source({ one }: { one: FaturaShown }) {
           )}
         </p>
       )}
+      <a class="link" href={`#/painel/conferencia/${sent.conferencia}`}>
+        Ver a conferência
+      </a>
     </>
   );
 }

@@ -649,7 +649,7 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
           <Movimentos
             {...lines}
             title="Parcelas sem lançamento"
-            note={`São de compras parceladas que ninguém contou, R$ ${one.later_amount} ao todo. Já estão no total da fatura, mas eu ainda não registro parcelas.`}
+            note={inOnePiece(`São de compras parceladas que ninguém contou, R$ ${one.later_amount} ao todo. Já estão no total da fatura, mas eu ainda não registro parcelas.`)}
             those={those("later")}
           />
         </>
