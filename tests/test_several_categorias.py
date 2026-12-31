@@ -59,6 +59,11 @@ async def ana(casa):
 async def same_as_before(casa: Casa) -> None:
     seen, before = await ledgers.everything(casa, await casa.logged_in("Ana")), ledgers.answers(1)
     assert seen.keys() == before.keys()
+    # One word is another since then: the type of money that only changed place (#90).
+    for entry in (what for where, what in before.items() if where.startswith("/api/entries/")):
+        for change in (one for done in entry["history"] for one in done["changes"] if one["what"] == "Tipo"):
+            for side in ("before", "after"):
+                change[side] = "Transferência interna" if change[side] == "Transferência" else change[side]
     for where, what in before.items():
         assert seen[where] == what, where
 
