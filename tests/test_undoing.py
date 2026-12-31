@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from nheww import categories, exclusion, undoing
+from nheww import categories, exclusion, removing, undoing
 from nheww.db import Database
 from nheww.models import Device
 from tests.helpers import (
@@ -596,10 +596,15 @@ async def test_a_categoria_that_was_merged_or_is_gone_since(casa, ana):
     restaurantes, mercado, casa_ = (casa.store.find_category(name)["id"] for name in ("Restaurantes", "Mercado", "Casa"))
     device = Device(1, await casa.store.person(1), "Chrome no Android", casa.now, casa.now)
     categories.merge(casa.store, restaurantes, casa_, device, 0)
-    categories.remove(casa.store, mercado, device)
+    # It is told that this one would be a gasto again, with nothing (#95).
+    needed = removing.of_each(casa.db)[mercado]
+    assert needed == removing.Leaving(need=removing.Held(entries=1))
+    with pytest.raises(categories.NeedsAnother):
+        categories.remove(casa.store, mercado, device, needed)
+    categories.remove(casa.store, mercado, device, needed, casa_)
     await undo(ana, await item(ana))
     rows = [(entry["kind"], entry["categories"]) for entry in reversed(casa.store.entries([lunch, other]))]
-    assert rows == [("expense", ["Casa"]), ("expense", [])]
+    assert rows == [("expense", ["Casa"]), ("expense", ["Casa"])]
 
 
 async def opened(casa, phone) -> int:

@@ -171,6 +171,7 @@ export interface Category {
   others: number;
   cota: CotaOf | null;
   fixos: number;
+  leaving: Leaving;
 }
 
 export interface CategoryGiven {
@@ -661,6 +662,12 @@ export interface Happened {
   parcela: number | null;
 }
 
+export interface Held {
+  entries: number;
+  others: number;
+  fixos: number;
+}
+
 export interface IsExtrato {
   answer: boolean;
 }
@@ -704,6 +711,11 @@ export interface JointGiven {
 export interface JointOf {
   name: string;
   alone: boolean;
+}
+
+export interface Leaving {
+  lose: Held;
+  need: Held;
 }
 
 export interface Lines {
@@ -1229,6 +1241,11 @@ export interface Relatorios {
   relatorios: Array<RelatorioShown>;
   most: number;
   suggested: Array<RelatorioSuggested>;
+}
+
+export interface Removing {
+  seen: Leaving;
+  into: number | null;
 }
 
 export interface Result {

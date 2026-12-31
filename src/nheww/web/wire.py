@@ -1330,6 +1330,24 @@ class CotaOf(Wire):
     joined_by: list[JointOf]  # the ones it leaves when it ends
 
 
+Count = Annotated[int, Field(strict=True, ge=0, le=10**15)]
+
+
+class Held(Wire):
+    """As in `Category`: `others` are counted nowhere."""
+
+    entries: Count
+    others: Count
+    fixos: Count
+
+
+class Leaving(Wire):
+    """What goes with a categoria when it is removed."""
+
+    lose: Held  # these only lose it
+    need: Held  # these would have none, and get another
+
+
 class Category(Wire):
     id: int
     name: str
@@ -1338,6 +1356,7 @@ class Category(Wire):
     others: int  # the excluded ones, which can come back, and the pending ones: counted nowhere
     cota: CotaOf | None  # the one it is in: merging or removing it changes that too
     fixos: int  # the ones that have it, or had it in some month
+    leaving: Leaving
 
 
 class Categories(Fresh):
@@ -1359,6 +1378,15 @@ class Merging(Wire):
     into: Annotated[int, Field(strict=True, ge=1, le=10**15)]
     # `entries`, `others` and `fixos` together, as the person was told.
     seen: Annotated[int, Field(strict=True, ge=0, le=10**15)]
+
+
+class Removing(Wire):
+    """A person confirmed that a categoria leaves the list."""
+
+    seen: Leaving  # as the person was told
+    into: (
+        Annotated[int, Field(strict=True, ge=1, le=10**15)] | None
+    )  # what `need` gets, if there is any
 
 
 class CotaTerms(Wire):

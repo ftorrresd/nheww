@@ -615,17 +615,18 @@ function leaving(joining: JointOf[]): string {
     .join("");
 }
 
-/** What happens to the cotas when one categoria goes into another, or off the list. "" if nothing. */
 interface InCota {
   name: string;
   cota: CotaOf | null;
 }
-export function cotasFollow(source: InCota, into: InCota | null): string {
+/** What happens to the cotas when one categoria goes into another, or off the list. "" if nothing. `some`: only a part of
+ * what it has goes to the other. */
+export function cotasFollow(source: InCota, into: InCota | null, some = false): string {
   const [from, to] = [source.cota, into?.cota];
   const others = from?.alone ? leaving(from.joined_by) : "";
   if (!into) return from?.alone ? ` A cota de ${from.name} também acaba.${others}` : "";
   if (from?.id === to?.id) return "";
   if (!to) return ` Na cota de ${from!.name}, ${into.name} entra no lugar.`;
   const ends = from?.alone ? ` A cota de ${from.name} acaba.${others}` : "";
-  return ` Os gastos passam a contar na cota de ${to.name}.${ends}`;
+  return ` ${some ? `O que vai para ${into.name} passa` : "Os gastos passam"} a contar na cota de ${to.name}.${ends}`;
 }

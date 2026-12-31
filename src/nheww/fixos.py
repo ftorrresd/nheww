@@ -17,7 +17,7 @@ waiting. No lançamento is touched by any of this.
 from __future__ import annotations
 
 import html
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -215,9 +215,42 @@ def _terms(said: Mapping[str, Any], month: str) -> Terms:
     return Terms(month=month, category_ids=(), **{name: said[name] for name in names})
 
 
-def reword_offers(store: Store, number: int) -> None:
-    """The buttons that wait for this fixo say what they do to it as it is now."""
-    for row in store.db.rows("SELECT * FROM fixo_offers WHERE fixo_id = ?1", number):
+def category_left(store: Store, category_id: int, into: str | None, said: str) -> None:
+    """A categoria is about to leave the list: the buttons that wait lose it, and one that needs another has `into`.
+    One that would create a fixo without any goes, with what was `said` of it."""
+    for row in store.db.rows("SELECT * FROM fixo_offers WHERE terms IS NOT NULL"):
+        its = row["terms"].get("categories") or []
+        found = [(name, store.find_category(name)) for name in its]
+        left = [name for name, one in found if one and one["id"] != category_id]
+        if not any(one and one["id"] == category_id for _, one in found):
+            continue
+        kind = row["terms"].get("kind") or store.db.value(
+            "SELECT kind FROM fixos WHERE id = ?1", row["fixo_id"]
+        )
+        if not left and kind in filing.IN_CATEGORIES:
+            if into is not None:
+                left = [into]
+            elif row["what"] == "create":
+                name = row["terms"]["name"]
+                _close(store, row["message_id"], f"{said} O fixo {name} não foi criado.")
+                continue
+        store.db.run(
+            "UPDATE fixo_offers SET terms = ?2 WHERE message_id = ?1",
+            row["message_id"],
+            row["terms"] | {"categories": left},
+        )
+
+
+def categories_changed(store: Store, numbers: Iterable[int]) -> None:
+    """These fixos have other categorias: their lines that wait show it, and so does every button."""
+    for number in numbers:
+        reword(store, number)
+    reword_offers(store)
+
+
+def reword_offers(store: Store, number: int | None = None) -> None:
+    """The buttons that wait for this fixo, or all of them, say what they do as things are now."""
+    for row in store.db.rows("SELECT * FROM fixo_offers WHERE ?1 IS NULL OR fixo_id = ?1", number):
         kind, terms, month = _wanted(store, row)
         if terms is None:
             _close(store, row["message_id"], "Alguém encerrou o fixo antes disso.")

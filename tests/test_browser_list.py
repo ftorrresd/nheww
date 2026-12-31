@@ -473,6 +473,10 @@ async def test_the_list_and_the_form_are_accessible(december, new_page, screen, 
     await expect(amounts(page)).to_have_count(10)
     await check("many")
     await page.get_by_role("button", name="Filtros").click()
+    for label, name in (("Categoria", "Restaurantes"), ("E também", "Mercado")):
+        await page.get_by_label(label).select_option(name)
+    await check("two-categorias")
+    await page.get_by_role("button", name="Limpar filtros").click()
     await search(page).fill("energia")
     await expect(amounts(page)).to_have_count(1)
     await check("one")
