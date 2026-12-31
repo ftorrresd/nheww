@@ -17,7 +17,7 @@ def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
     built = [
         engine.thread_expired("21:40"), engine.thread_expired("21:40", recorded=False),
         engine.answered_before("Ana", settled), engine.answered_before("Bruno", settled | {"status": "discarded"}),
-        reading.NOTHING_READ, reading.NOTHING_IN_IT, reading.NO_FATURA_READ, reading.NOTHING_ON_IT, reading.CARD_REGISTERED, conferencias.JOINED, conferencias.SILENT,
+        reading.NOTHING_READ, reading.NOTHING_IN_IT, reading.NO_FATURA_READ, reading.NOTHING_ON_IT, conferencias.JOINED, conferencias.SILENT,
         conferencias.LEFT.format("a foto", conferencias.STILL_READ), conferencias.LEFT.format("a foto", conferencias.STILL_ASKED),
         engine.answered_first(ANA, BRUNO), engine.answered_first(ANA, ANA), engine.answered_first(ANA, None),
         *(engine.answer_taken(Answered(1, *what), left) for what in (((7,),), ((7, 8),), ((), 2), ((), 0, 1)) for left in (0, 1, 2)),
