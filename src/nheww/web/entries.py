@@ -24,7 +24,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import conferencias, exclusion, previstos, yields
+from .. import conferencias, exclusion, filing, previstos, yields
 from ..cartoes import Cartoes
 from ..comparing import Entered, happened
 from ..confirming import Match, match, said_of, settle, too_late
@@ -108,7 +108,7 @@ _LABELS = {
     "date": "Data",
     "time": "Hora",
     "description": "Descrição",
-    "category": "Categoria",
+    "categories": "Categoria",
     "card": "Cartão",
     "notes": "Observações",
 }
@@ -121,7 +121,7 @@ def previsto_shown(one: previstos.Previsto, today: date) -> Previsto:
         kind=one.kind,
         name=one.name,
         counterparty=one.counterparty,
-        category=one.category,
+        category=filing.said(one.categories),
         date=str(one.day),
         amount=fmt_cents(one.cents),
         estimate=one.estimate,
@@ -144,7 +144,7 @@ def entry_shown(
         kind=entry["kind"],
         amount=fmt_money(entry["amount"]).removeprefix("R$ "),
         counterparty=entry["counterparty"],
-        category=entry["category"],
+        category=filing.said(entry["categories"]),
         method=method_shown(entry),
         date=entry["date"],
         person=entry["person"],
@@ -296,6 +296,8 @@ def routes(store: Store) -> list[Route]:
         hour = (hour_of(fields.pop("time")) or "none") if "time" in fields else None
         if before.entry.excluded and sent.revision == before.entry.revision:
             raise HTTPException(409, EXCLUDED)
+        if "category" in fields:
+            fields["categories"] = [fields.pop("category")]
         try:
             await store.update_transaction(
                 number,
@@ -409,7 +411,8 @@ def routes(store: Store) -> list[Route]:
                 lines = [await line(one) for one in alike]
                 return answer(Alike(error=ALIKE, alike=lines, previstos=[]), 409)
             with store.db.transaction():
-                category = await store.resolve_category(sent.category) if sent.category else [None]
+                named = [sent.category] if sent.category else []
+                categories = [(await store.resolve_category(one))[0] for one in named]
                 entry = await store.insert_transaction(
                     kind=sent.kind,
                     amount=amount,
@@ -422,7 +425,7 @@ def routes(store: Store) -> list[Route]:
                     counterparty=sent.counterparty,
                     method=sent.method,
                     user_id=sent.person,
-                    category_id=category[0],
+                    category_ids=categories,
                     created_by=me,
                     **cartao,
                     **{f"{name}_id": chosen for name, chosen in contas.items()},
@@ -467,7 +470,7 @@ def routes(store: Store) -> list[Route]:
             kind=sent.kind,
             cents=int(amount * 100),
             counterparty=sent.counterparty,
-            category=known["name"] if known else None,
+            categories=[known["name"]] if known else [],
             description=sent.description,
             day=day,
         )
@@ -643,6 +646,8 @@ def _changes(fields: list[dict[str, Any]], entry: Mapping[str, Any]) -> list[Cha
             before, after = fmt_money(before), fmt_money(after)
         elif name == "date":
             before, after = fmt_day(before), fmt_day(after)
+        elif name == "categories":
+            before, after = filing.said(before), filing.said(after)
         elif name == "kind":
             before, after = KINDS[before], KINDS[after]
         out.append(Changed(what=what, before=before, after=after))

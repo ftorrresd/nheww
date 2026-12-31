@@ -32,9 +32,9 @@ from tests.test_painel_page import figure, heading
 
 pytestmark = pytest.mark.browser
 
-RENT = Given("Aluguel", "Imobiliária Sol", "Casa", 5, 240000, False)
-POWER = Given("Luz", "Energia do Vale", "Contas", 5, 21000, True)
-SALARY = Given("Salário", "Horizonte Azul", None, 5, 520000, False)
+RENT = Given("Aluguel", "Imobiliária Sol", ("Casa",), 5, 240000, False)
+POWER = Given("Luz", "Energia do Vale", ("Contas",), 5, 21000, True)
+SALARY = Given("Salário", "Horizonte Azul", (), 5, 520000, False)
 
 
 def fixo(casa, given: Given, kind: str = "expense", month: str = "2026-12") -> int:
@@ -145,7 +145,7 @@ async def test_the_painel_makes_changes_and_ends_one(casa, bruno, new_page):
 
 
 async def offers(casa) -> None:
-    terms = Terms("2027-01", "Internet", "Rede Clara", "Contas", None, 12, 11990, False)
+    terms = Terms("2027-01", "Internet", "Rede Clara", ("Contas",), (), 12, 11990, False)
     said = {name: getattr(terms, name) for name in ("name", "counterparty", "category", "day", "cents", "varies")}
     await casa.store.offer_fixo("create", "2027-01", offer_said("create", "expense", terms, "2027-01"), terms=said | {"kind": "expense"}, user_id=1)
     await casa.store.offer_fixo("end", "2027-01", "Encerrar o fixo Aluguel? Não conto mais com ele a partir de janeiro de 2027.", fixo=1, user_id=1)
@@ -186,7 +186,7 @@ async def test_the_three_that_are_only_expected_are_told_apart_and_all_is_access
     await StoredConversa(store).ask("O que você comprou na Loja Verde, Ana?", ["Roupas", "Casa"], draft=draft, person=1, thread_id=thread, told_at=casa.now)
     await store.insert_transaction(
         kind="expense", amount=80, currency="BRL", occurred_at=casa.now.replace(year=2027, month=1), description="Taxa",
-        counterparty="Cartório Central", method="boleto", user_id=1, category_id=category, created_by=1,
+        counterparty="Cartório Central", method="boleto", user_id=1, category_ids=[category], created_by=1,
     )  # fmt: skip
     await offers(casa)
     casa.pass_time(days=3)

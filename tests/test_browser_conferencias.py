@@ -63,7 +63,7 @@ async def tell(casa, day: date, amount: str, party: str, category: str | None) -
     await casa.store.insert_transaction(
         kind="expense" if category else "income", amount=amount.strip("-"), currency="BRL", occurred_on=day, hour=None,
         description=party, counterparty=party, method="debit_card" if category else "pix", user_id=1, created_by=1,
-        category_id=casa.store.find_category(category)["id"] if category else None,
+        category_ids=[casa.store.find_category(category)["id"]] if category else [],
     )  # fmt: skip
 
 

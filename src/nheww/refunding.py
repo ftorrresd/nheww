@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from sqlite3 import Row
 from typing import Any
 
-from . import bankwords, cardwords
+from . import bankwords, cardwords, filing
 from .db import Database
 from .parcelas import day_of
 
@@ -25,7 +25,7 @@ class Of:
     """What an estorno has of the purchases it can be of."""
 
     counterparty: str
-    category: str
+    categories: tuple[str, ...]  # all that the purchase has
     purchase: int | None  # the one it gives back
     description: str
 
@@ -47,14 +47,17 @@ def find(
     more = [row for row in rows if row["left"] >= cents]
     its = exact or more
     chosen = its[0] if len(its) == 1 else None
-    if chosen is None and len({(row["counterparty_id"], row["category_id"]) for row in rows}) > 1:
+    if (
+        chosen is None
+        and len({(row["counterparty_id"], frozenset(row["category_ids"])) for row in rows}) > 1
+    ):
         return None
     of = chosen or rows[0]
-    if of["category"] is None:
+    if not of["categories"]:
         return None
     return Of(
         of["counterparty"],
-        of["category"],
+        tuple(of["categories"]),
         chosen and chosen["id"],
         f"Estorno de {of['description'][0].lower()}{of['description'][1:]}"[:200]
         if chosen
@@ -79,10 +82,10 @@ def of_fee(db: Database, cartao: int, day: date, cents: int, fee: str) -> int | 
 
 def _purchases(db: Database, cartao: int, day: date) -> list[Row]:
     return db.rows(
-        "SELECT t.id, t.amount_cents, t.counterparty_id, t.category_id, t.description, p.name AS counterparty, c.name AS category,"
+        f"SELECT t.id, t.amount_cents, t.counterparty_id, t.description, p.name AS counterparty, {filing.names()}, {filing.ids()},"
         " t.amount_cents - (SELECT COALESCE(sum(r.amount_cents), 0) FROM transactions r WHERE r.refund_of = t.id AND r.status = 'confirmed') AS left,"
         " (SELECT group_concat(m.called, '|') FROM conciliacoes l JOIN movimentos m ON m.id = l.movimento_id WHERE l.transaction_id = t.id) AS called"
-        " FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id LEFT JOIN categories c ON c.id = t.category_id"
+        " FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
         " WHERE t.status = 'confirmed' AND t.kind = 'expense' AND t.method = 'credit_card' AND (t.cartao_id = ?1 OR t.cartao_id IS NULL)"
         " AND t.purchase_id IS NULL AND t.occurred_on BETWEEN ?2 AND ?3 ORDER BY t.occurred_on DESC, t.id DESC",
         cartao,
@@ -97,10 +100,10 @@ def _in_parcelas(
     """Each as what this estorno would be of: the whole, one parcela (`which`, when the bank says so), or a part of the whole."""
     its: dict[int, list[Row]] = defaultdict(list)
     for row in db.rows(
-        "SELECT t.*, q.parcelas, q.month, q.day_of_month, p.name AS counterparty, c.name AS category,"
+        f"SELECT t.*, q.parcelas, q.month, q.day_of_month, p.name AS counterparty, {filing.names()}, {filing.ids()},"
         " (SELECT COALESCE(sum(r.amount_cents), 0) FROM transactions r WHERE r.refund_of = t.id AND r.status = 'confirmed') AS back,"
         " (SELECT group_concat(m.called, '|') FROM conciliacoes l JOIN movimentos m ON m.id = l.movimento_id WHERE l.transaction_id = t.id) AS called"
-        " FROM transactions t JOIN purchases q ON q.id = t.purchase_id JOIN counterparties p ON p.id = t.counterparty_id LEFT JOIN categories c ON c.id = t.category_id"
+        " FROM transactions t JOIN purchases q ON q.id = t.purchase_id JOIN counterparties p ON p.id = t.counterparty_id"
         " WHERE t.status = 'confirmed' AND t.kind = 'expense' AND q.parcelas > 1 AND (t.cartao_id = ?1 OR (t.cartao_id IS NULL AND t.method = 'credit_card'))"
         " ORDER BY q.id, t.parcela",
         cartao,
@@ -114,7 +117,7 @@ def _in_parcelas(
         whole = max(sum(row["amount_cents"] for row in rows), first["parcelas"] * rows[-1]["amount_cents"])  # fmt: skip
         back = sum(row["back"] for row in rows)
         left = whole - back
-        one = {name: first[name] for name in ("counterparty_id", "category_id", "description", "counterparty", "category")}  # fmt: skip
+        one = {name: first[name] for name in ("counterparty_id", "category_ids", "description", "counterparty", "categories")}  # fmt: skip
         one["called"] = "|".join(row["called"] for row in rows if row["called"])
         # What does not divide is a few cents.
         if not back and abs(cents - whole) < first["parcelas"]:

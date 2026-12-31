@@ -25,11 +25,11 @@ HEADING = "# Known counterparties (name | entries so far | what they were: kind 
 
 
 async def entry(store, counterparty: str | None, category: str | None = "Restaurantes", *, kind="expense", day=1, **extra) -> dict:
-    category_id = (await store.resolve_category(category, None))[0] if category else None
+    filed = [(await store.resolve_category(category, None))[0]] if category else []
     return await store.insert_transaction(
         kind=kind, amount=Decimal("10.00"), currency="BRL", description="Lançamento", method="pix",
         occurred_at=dt.datetime(2026, 11, day, 12, 40, tzinfo=store.tz),
-        category_id=category_id, counterparty=counterparty, **extra,
+        category_ids=filed, counterparty=counterparty, **extra,
     )
 
 
@@ -110,11 +110,11 @@ async def test_the_history_of_a_counterparty_is_its_entries_by_kind_and_category
     # The most used first (among equals, the one used last), each with what its entries were.
     assert await store.counterparty_habits() == [
         {"name": "iFood", "entries": 3, "uses": [
-            {"kind": "expense", "category": "Restaurantes", "entries": 2},
-            {"kind": "expense", "category": "Mercado", "entries": 1},
+            {"kind": "expense", "categories": ["Restaurantes"], "entries": 2},
+            {"kind": "expense", "categories": ["Mercado"], "entries": 1},
         ]},
-        {"name": "Ronalda", "entries": 3, "uses": [{"kind": "expense", "category": "Diarista", "entries": 3}]},
-        {"name": "Empresa X", "entries": 1, "uses": [{"kind": "income", "category": "Salário", "entries": 1}]},
+        {"name": "Ronalda", "entries": 3, "uses": [{"kind": "expense", "categories": ["Diarista"], "entries": 3}]},
+        {"name": "Empresa X", "entries": 1, "uses": [{"kind": "income", "categories": ["Salário"], "entries": 1}]},
     ]
 
 
@@ -127,13 +127,13 @@ async def test_deleted_entries_are_not_part_of_the_history(store):
     # iFood is what its remaining entry was; Ronalda, with no entry left, is not listed at all,
     # not even when the message names her.
     assert await store.counterparty_habits("paguei a Ronalda") == [
-        {"name": "iFood", "entries": 1, "uses": [{"kind": "expense", "category": "Restaurantes", "entries": 1}]},
+        {"name": "iFood", "entries": 1, "uses": [{"kind": "expense", "categories": ["Restaurantes"], "entries": 1}]},
     ]
     # A restored entry counts again, and so does a correction of the category.
     await store.restore_transaction(only["id"])
     category = (await store.resolve_category("Delivery", None))[0]
-    await store.update_transaction(kept["id"], {"category_id": category})
-    assert [(h["name"], h["uses"][0]["category"]) for h in await store.counterparty_habits()] == [("Ronalda", "Diarista"), ("iFood", "Delivery")]
+    await store.update_transaction(kept["id"], {"category_ids": [category]})
+    assert [(h["name"], h["uses"][0]["categories"]) for h in await store.counterparty_habits()] == [("Ronalda", ["Diarista"]), ("iFood", ["Delivery"])]
 
 
 async def test_a_counterparty_the_message_names_is_listed_however_seldom_it_was_used(store):
@@ -183,11 +183,11 @@ def test_the_context_lists_the_known_counterparties_with_what_they_were():
     assert known(context([])) == ["(none yet)"]
     habits = [
         {"name": "iFood", "entries": 10, "uses": [
-            {"kind": "expense", "category": "Restaurantes", "entries": 9},
-            {"kind": "expense", "category": "Mercado", "entries": 1},
+            {"kind": "expense", "categories": ["Restaurantes"], "entries": 9},
+            {"kind": "expense", "categories": ["Mercado"], "entries": 1},
         ]},
-        {"name": "Ronalda", "entries": 4, "uses": [{"kind": "expense", "category": "Diarista", "entries": 4}]},
-        {"name": "Empresa X", "entries": 2, "uses": [{"kind": "income", "category": None, "entries": 2}]},
+        {"name": "Ronalda", "entries": 4, "uses": [{"kind": "expense", "categories": ["Diarista"], "entries": 4}]},
+        {"name": "Empresa X", "entries": 2, "uses": [{"kind": "income", "categories": [], "entries": 2}]},
     ]
     assert known(context(habits)) == [
         '- "iFood" | 10 | expense in "Restaurantes" (9), expense in "Mercado" (1)',
@@ -251,7 +251,7 @@ async def test_who_was_paid_is_asked_before_the_entry_is_recorded(engine, llm, c
     await engine.handle(Inbound(ANA.id, button=(1, 0)))
     assert "[Ana]\n| paguei 45 no almoço, no pix" in llm.last_context and "Sabor Mineiro" in llm.last_context
     [tx] = await store.find_transactions()
-    assert (tx["counterparty"], tx["category"], tx["amount"]) == ("Sabor Mineiro", "Restaurantes", "45.00")
+    assert (tx["counterparty"], tx["categories"], tx["amount"]) == ("Sabor Mineiro", ["Restaurantes"], "45.00")
     assert conversa.done == [(ana.id, "registrado", 1)]
 
 
@@ -309,7 +309,7 @@ async def test_what_it_was_for_is_asked_when_neither_the_message_nor_the_history
     diarista = {"kind": "expense", "amount": 150, "description": "Diária da Ronalda", "category": "Diarista", "category_description": "faxina da casa", "method": "pix", "counterparty": "Ronalda"}
     llm.queue(use(("record_transaction", diarista)), say("✅ Registrei a diária da Ronalda: R$ 150,00 no Pix, em Diarista (#1)."))
     await engine.handle(text(11, "ela é a diarista"))
-    assert [(t["counterparty"], t["category"]) for t in await store.find_transactions()] == [("Ronalda", "Diarista")]
+    assert [(t["counterparty"], t["categories"]) for t in await store.find_transactions()] == [("Ronalda", ["Diarista"])]
 
     # From then on her history answers the question: the next run is shown it, and does not ask.
     llm.queue(use(("record_transaction", diarista | {"amount": 160})), say("✅ Anotei: R$ 160,00 à Ronalda no Pix. Mantive em Diarista, como da outra vez (#2)."))

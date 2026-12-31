@@ -1,0 +1,191 @@
+"""A lançamento has a list of categorias (#92). The migration that gave it one, 0002_several_categorias.sql, runs on an invented
+ledger of the version before (tests/ledgers), and over HTTP everything is as that version showed it. And what the list is held to:
+a gasto or an estorno has one at least, and its whole amount counts in each, and once in everything else."""
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+
+import pytest
+
+from nheww.config import Settings
+from nheww.copies import RecoveryKey, Sealer, records_name
+from nheww.restore import InFolder, prepare, swap
+from nheww.store import NeedsCategory
+from tests import ledgers
+from tests.helpers import FakeLLM, say, use
+from tests.over_http import with_people
+from tests.phones import Casa, write
+from tests.test_adding import sent
+from tests.test_entries import corrected, opened
+from tests.test_fixos import RENT, listed
+
+SAVED = 23  # the gasto that a conferência made a transferência, and its categoria was merged into another afterwards
+
+
+async def begun(path) -> Casa:
+    casa = Casa(path)
+    casa.llm = FakeLLM()
+    casa.now = ledgers.NOW
+    await casa.start()
+    return casa
+
+
+@pytest.fixture
+async def old(tmp_path):
+    """The program on what the version before left."""
+    ledgers.load(1, tmp_path / "nheww.db")
+    casa = await begun(tmp_path / "nheww.db")
+    yield casa
+    await casa.stop()
+
+
+@pytest.fixture
+async def casa(tmp_path):
+    casa = Casa(tmp_path / "nheww.db")
+    casa.llm = FakeLLM()
+    yield await with_people(casa)
+    await casa.stop()
+
+
+@pytest.fixture
+async def ana(casa):
+    return await casa.logged_in("Ana")
+
+
+async def same_as_before(casa: Casa) -> None:
+    seen, before = await ledgers.everything(casa, await casa.logged_in("Ana")), ledgers.answers(1)
+    assert seen.keys() == before.keys()
+    for where, what in before.items():
+        assert seen[where] == what, where
+
+
+# --- the upgrade ---------------------------------------------------------------------------------------------------
+
+
+async def test_everything_that_people_see_is_as_it_was(old):
+    assert old.db.value("PRAGMA user_version") >= 2
+    await same_as_before(old)
+    await old.restart()
+    await same_as_before(old)
+
+
+async def test_the_copy_of_before_the_upgrade_can_be_used_again(old, tmp_path):
+    [copy] = (tmp_path / "backups").glob("*_version-1.db")
+    kept = sqlite3.connect(copy)
+    [(version,)] = kept.execute("PRAGMA user_version")
+    assert version == 1 and "category_id" in [row[1] for row in kept.execute("PRAGMA table_info(transactions)")]
+    kept.close()
+    again = await begun(copy)
+    await same_as_before(again)
+    await again.stop()
+
+
+async def test_a_copy_that_the_version_before_put_away_is_restored(tmp_path):
+    key, now = RecoveryKey.new(), ledgers.NOW
+    ledgers.load(1, tmp_path / "old.db")
+    copies, name = tmp_path / "copies", records_name(now)
+    copies.mkdir()
+    Sealer(key.public).seal_records(tmp_path / "old.db", copies / name)
+    settings = Settings(_env_file=None, database=tmp_path / "server" / "nheww.db", timezone="America/Sao_Paulo")
+    await prepare(settings, InFolder(copies), key, name)
+    await swap(settings, now)
+    casa = await begun(settings.database)
+    phone = await casa.logged_in("Ana")
+    before = ledgers.answers(1)
+    for address in ("/api/painel?period=2026-11", "/api/painel?period=2026", "/api/categories", "/api/entries/1", "/api/fixos", "/api/cotas"):
+        assert ledgers.still((await phone.get(address)).json()) == before[address], address
+    await casa.stop()
+
+
+async def test_a_conferencia_of_before_is_undone(old):
+    ana = await old.logged_in()
+    answer = await ana.post("/api/conferencias/1/undo")
+    assert answer.status_code == 200, answer.text
+    lunch, saved = [(await opened(ana, number))["entry"] for number in (22, SAVED)]
+    assert (lunch["amount"], lunch["category"]) == ("44,00", "Alimentação")
+    assert (saved["kind"], saved["amount"], saved["category"]) == ("expense", "250,00", "Lazer")
+    assert (await ana.get("/api/entries/24")).status_code == 404  # it had recorded this one
+
+
+
+async def test_what_waited_before_goes_on(old):
+    """The answer to a question, and the buttons that make a fixo and change one."""
+    ana = await old.logged_in()
+    old.llm.queue(use(("record_transaction", {"kind": "expense", "amount": 90, "date": "2026-12-01", "description": "Jantar", "counterparty": "Sabor Mineiro", "method": "pix"})), say("-"))
+    assert (await ana.post("/api/conversa/answer", json={"question": 1, "option": 0})).status_code == 200
+    await old.engine.idle()
+    [made] = [one["entry"] for one in (await ana.get("/api/conversa")).json()["items"] if one["entry"] and one["entry"]["amount"] == "90,00"]
+    assert (made["category"], made["method"]) == ("Alimentação", "Pix")
+    for place in (73, 76):
+        assert (await ana.post("/api/fixos/offer", json={"place": place, "accepted": True})).status_code == 204
+    assert {one["name"]: one["category"] for one in await listed(ana)} == {"Aluguel": "Outros", "Luz": "Contas", "Salário": None, "Academia": "Saúde", "Internet": "Contas"}
+
+
+# --- one at least --------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["expense", "refund"])
+async def test_a_gasto_or_an_estorno_without_a_categoria_is_refused_wherever_one_is_written(casa, ana, kind):
+    nothing = {"error": "Escolha uma categoria.", "field": "category"}
+    refused = await sent(ana, kind=kind, category="")
+    assert (refused.status_code, refused.json()) == (422, nothing)
+    if kind == "expense":  # a fixo is never an estorno
+        refused = await ana.post("/api/fixos", json=RENT | {"category": ""})
+        assert (refused.status_code, refused.json()) == (422, nothing)
+    # nheww: the tool sends it back, and the model asks.
+    order = {"kind": kind, "amount": 45, "date": "2026-12-01", "description": "Almoço", "counterparty": "Sabor Mineiro", "method": "pix"}
+    casa.llm.queue(use(("record_transaction", order)), say("De que foi?"))
+    await write(ana, "45 no Sabor Mineiro", "a")
+    await casa.engine.idle()
+    assert casa.db.value("SELECT count(*) FROM transactions") == 0
+
+    # A receita has none, and cannot become one of them without it.
+    income = (await sent(ana, kind="income", category="")).json()["detail"]["entry"]
+    refused = await corrected(ana, income, kind=kind)
+    assert (refused.status_code, refused.json()) == (422, nothing)
+    assert (await corrected(ana, income, kind=kind, category="Casa")).status_code == 200
+    number = income["number"]
+    before = await opened(ana, number)
+    assert (await corrected(ana, before["entry"], category="")).status_code == 422
+    # And whatever else would write one: the ledger itself takes none.
+    with pytest.raises(NeedsCategory):
+        await casa.store.update_transaction(number, {"categories": []})
+    with pytest.raises(NeedsCategory):
+        await casa.store.insert_transaction(kind=kind, amount=45, currency="BRL", occurred_on=date(2026, 12, 1), hour=None, description="Almoço", counterparty="Loja Lua", method="pix", user_id=1)
+    assert await opened(ana, number) == before and casa.db.value("SELECT count(*) FROM transactions") == 1
+
+
+# --- several -------------------------------------------------------------------------------------------------------
+
+
+async def test_the_whole_amount_counts_in_each_and_once_in_everything_else(casa, ana):
+    """Nobody can give it two yet, but the ledger holds them."""
+    trip = (await sent(ana, amount="300", category="Restaurantes", installments=3)).json()["detail"]["entry"]["number"]
+    await sent(ana, amount="45", category="Mercado")
+    changed = await casa.store.update_transaction(trip, {"categories": ["Transporte", "Restaurantes", "Transporte"]}, whole=True)
+    assert changed["categories"] == ["Transporte", "Restaurantes"]  # in the order given, and none twice
+    for names in (["Restaurantes"], ["Transporte", "Restaurantes"]):
+        [found] = await casa.store.find_transactions(categories=names)
+        assert found["categories"] == ["Transporte", "Restaurantes"]
+    assert await casa.store.find_transactions(categories=["Transporte", "Mercado"]) == []
+
+    ids = {one["name"]: one["id"] for one in (await ana.get("/api/categories")).json()["categories"]}
+    await ana.post("/api/cotas", json={"limit": "900", "categories": [ids["Restaurantes"], ids["Transporte"]]})
+    seen = (await ana.get("/api/painel?period=2026-12")).json()
+    assert (seen["spending"], seen["entries"]) == ("145,00", 2)
+    assert {one["name"]: one["amount"] for one in seen["categories"]} == {"Transporte": "100,00", "Restaurantes": "100,00", "Mercado": "45,00"}
+    assert [one["amount"] for one in seen["people"]] == ["145,00"]
+    behind = (await ana.get("/api/painel/entries?period=2026-12&of=cota:1")).json()
+    assert (behind["amount"], behind["count"]) == ("100,00", 1)
+    ledger = await casa.db.query_readonly("SELECT category, amount FROM ledger WHERE occurred_on < '2027-01-01' ORDER BY amount")
+    assert ledger["rows"] == [["Mercado", 45], ["Transporte, Restaurantes", 100]]
+
+    # Merged, it has the one that stays once, in the first of their places.
+    await casa.store.update_transaction(trip, {"categories": ["Transporte", "Casa", "Restaurantes"]}, whole=True)
+    answer = await ana.post(f"/api/categories/{ids['Transporte']}/merge", json={"into": ids["Restaurantes"], "seen": 1})
+    assert answer.status_code == 200, answer.text
+    assert {tuple(one["categories"]) for one in await casa.store.parcelas(trip)} == {("Restaurantes", "Casa")}

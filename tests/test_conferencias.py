@@ -35,11 +35,11 @@ async def conta(phone, **more) -> int:
 async def tell(casa, day: str = "2026-11-05", amount: str = "45", party: str = "Sabor Mineiro", **more) -> int:
     """A lançamento, as somebody told it."""
     known = {"kind": "expense", "method": "debit_card", "category": "Restaurantes", "conta": None, "to_conta": None} | more
-    category = casa.store.find_category(known["category"])["id"] if known["category"] else None
+    category = [casa.store.find_category(known["category"])["id"]] if known["category"] else []
     contas = {} if known.get("filled") else {"conta_id": known["conta"], "to_conta_id": known["to_conta"]}  # left out: nheww fills in
     recorded = await casa.store.insert_transaction(
         kind=known["kind"], amount=amount, currency="BRL", occurred_on=date.fromisoformat(day), hour=None, description="Almoço", counterparty=party,
-        method=known["method"], user_id=1, created_by=1, category_id=category, **contas,
+        method=known["method"], user_id=1, created_by=1, category_ids=category, **contas,
     )  # fmt: skip
     return recorded["id"]
 

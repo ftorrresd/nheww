@@ -393,7 +393,7 @@ def _transaction_line(tx: dict, currency: str, cards: bool = False) -> str:
         f"{tx['date']} {tx['time']}" if tx["time"] else f"{tx['date']}, hour not known",
         quoted(tx["description"]),
         f"method: {tx['method']}",
-        f"category: {quoted(tx['category']) if tx['category'] else '(none)'}",
+        f"category: {', '.join(map(quoted, tx['categories'])) or '(none)'}",
         f"person: {tx['person'] or '(none)'}",
     ]
     if tx.get("card"):
@@ -459,7 +459,7 @@ def _fixo_line(told: Told) -> str:
         + (" (another amount every month)" if terms.varies else ""),
         f"every month on day {terms.day}",
         f"counterparty: {quoted(terms.counterparty)}",
-        f"category: {quoted(terms.category) if terms.category else '(none)'}",
+        f"category: {', '.join(map(quoted, terms.categories)) or '(none)'}",
     ]
     if told.fixo.first > told.month:
         parts.append(f"from {told.fixo.first} on")
@@ -573,6 +573,8 @@ known and its number in `pending`.
 
 def _pending_block(one: Mapping[str, Any], now: datetime, thread_id: int | None) -> list[str]:
     draft = one["draft"]
+    if draft.get("categories"):
+        draft = draft | {"category": ", ".join(draft["categories"])}
     texts = ("counterparty", "category", "description", "card", "account", "to_account")
     known = [
         f"{name}: {quoted(draft[name]) if name in texts else draft[name]}"
@@ -668,7 +670,7 @@ def _message_block(msg: dict, is_new: bool) -> str:
 def _counterparty_line(habit: dict) -> str:
     """'- "iFood" | 10 | expense in "Restaurantes" (9), expense in "Mercado" (1)'"""
     uses = ", ".join(
-        f"{use['kind']} in {quoted(use['category']) if use['category'] else '(no category)'} "
+        f"{use['kind']} in {', '.join(map(quoted, use['categories'])) or '(no category)'} "
         f"({use['entries']})"
         for use in habit["uses"]
     )

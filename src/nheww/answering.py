@@ -186,7 +186,7 @@ def context(asks: Asks, person: str, words: str) -> str:
         lines += ["", "# Known counterparties (what their entries have been, and how many)"]
         for one in known.habits:
             uses = "; ".join(
-                f"{use['kind']}, {quoted(use['category']) if use['category'] else 'no category'}, {use['entries']}"
+                f"{use['kind']}, {', '.join(map(quoted, use['categories'])) or 'no category'}, {use['entries']}"
                 for use in one["uses"]
             )
             lines.append(f"- {quoted(one['name'])} | {uses}")
@@ -294,10 +294,11 @@ def _check(one: One, asked: Asked, asks: Asks) -> New | Told | str:
         return "the other side is not known: without a counterparty in the words, they are unclear"
     if not one.description:
         return "a new one needs a description"
-    category = asks.known.category(one.category) if one.category else asks.known.always(party, one.kind)  # fmt: skip
-    if category is None and (one.category or one.kind in FILED):
+    named = asks.known.category(one.category) if one.category else None
+    categories = (named,) if named else asks.known.always(party, one.kind) if not one.category else ()  # fmt: skip
+    if not categories and (one.category or one.kind in FILED):
         return "a new one needs a category of the list; when none fits what they say, the words are unclear"
-    return New(one.kind, party, category, method, one.description)
+    return New(one.kind, party, categories, method, one.description)
 
 
 def _paid_the_card(one: One, asked: Asked, asks: Asks) -> New | str:
@@ -308,7 +309,7 @@ def _paid_the_card(one: One, asked: Asked, asks: Asks) -> New | str:
         return "this is on the bill of a card: the only money that moves there is what paid it, to card"
     cartao = -asked.conta
     return New(
-        "transfer", asks.cartoes[cartao], None, "unknown", "Pagamento da fatura", cartao=cartao
+        "transfer", asks.cartoes[cartao], (), "unknown", "Pagamento da fatura", cartao=cartao
     )
 
 
@@ -325,22 +326,22 @@ def _moved(one: One, asked: Asked, asks: Asks, party: str | None, method: str) -
 
     if one.to == "cash":
         return New(
-            "transfer", "Dinheiro", None, "cash", "Depósito em dinheiro" if came_in else "Saque"
+            "transfer", "Dinheiro", (), "cash", "Depósito em dinheiro" if came_in else "Saque"
         )
     if one.to == "investment":
         bank = asks.known.bank[asked.conta]
         what = "Resgate" if came_in else "Aplicação"
-        return New("transfer", one.counterparty or bank, None, method, what)
+        return New("transfer", one.counterparty or bank, (), method, what)
     if one.to == "card":
         cartao = named(asks.cartoes)
         if one.name and cartao is None:
             return "that card is not in the list"
         paid = "Pagamento da fatura"
-        return New("transfer", cartao[1] if cartao else party or "Cartão", None, method, paid, cartao=cartao[0] if cartao else None)  # fmt: skip
+        return New("transfer", cartao[1] if cartao else party or "Cartão", (), method, paid, cartao=cartao[0] if cartao else None)  # fmt: skip
     if one.to == "account":
         others = {number: name for number, name in asks.contas.items() if number != asked.conta}
         conta = named(others)
         if one.name and conta is None:
             return "that is no other account of the list"
-        return New("transfer", conta[1] if conta else party or "Outra conta", None, method, "Transferência entre contas", other=conta[0] if conta else None)  # fmt: skip
+        return New("transfer", conta[1] if conta else party or "Outra conta", (), method, "Transferência entre contas", other=conta[0] if conta else None)  # fmt: skip
     return "moved needs to"

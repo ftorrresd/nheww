@@ -16,6 +16,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from . import filing
 from .cotas import Cotas
 from .models import Device
 from .store import Store
@@ -48,13 +49,10 @@ def merge(store: Store, source: int, target: int, device: Device, seen: int) -> 
         (old, held), (new, _) = _in_use(store, source), _in_use(store, target)
         if held != seen:
             raise NotAsSeen
-        store.entries_changed("category_id = ?1", source)
-        db.run(
-            "UPDATE transactions SET category_id = ?2, updated_at = now() WHERE category_id = ?1",
-            source,
-            target,
-        )
-        db.run("UPDATE fixo_terms SET category_id = ?2 WHERE category_id = ?1", source, target)
+        has = filing.has("category_id = ?1", "id")
+        store.entries_changed(has, source)
+        db.run(f"UPDATE transactions SET updated_at = now() WHERE {has}", source)
+        filing.move(db, source, target)
         store.category_moved(source, target)
         store.category_now_called(old["name"], new["name"])
         db.run(

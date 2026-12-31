@@ -17,7 +17,7 @@ async def _tx(store, description="Padaria Pão Quente", amount="12.50", day=1, *
     extra.setdefault("counterparty", "Padaria Pão Quente")  # there is no entry without one
     return await store.insert_transaction(
         kind="expense", amount=Decimal(amount), currency="BRL",
-        description=description, method="pix", category_id=category, **extra,
+        description=description, method="pix", category_ids=[category], **extra,
     )
 
 
@@ -313,7 +313,7 @@ async def test_the_conversa_is_one_sequence_of_what_was_added_and_what_changed(s
     seen = news[-1]["changed"]
     await store.rename_category("Alimentação", "Comida", None)
     [renamed] = await store.conversa(seen)
-    assert (renamed["id"], renamed["entry"]["category"]) == (shown, "Comida")
+    assert (renamed["id"], renamed["entry"]["categories"]) == (shown, ["Comida"])
     seen = renamed["changed"]
     await excluded(store, tx["id"])
     [gone] = await store.conversa(seen)

@@ -23,6 +23,7 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 
+from .. import filing
 from ..deletion import NotTheirs, came_of
 from ..identity import Identity
 from ..models import Attachment, AttachmentKind, Device, Inbound
@@ -505,7 +506,7 @@ def _pending(pending: dict[str, Any]) -> Pending:
         amount=fmt_money(amount).removeprefix("R$ ") if amount is not None else None,
         counterparty=draft.get("counterparty"),
         description=draft.get("description"),
-        category=draft.get("category"),
+        category=filing.said(draft.get("categories") or ()),
         method=method_shown(draft),
         date=None if draft.get("days") else draft["date"],
         person=pending["person"],

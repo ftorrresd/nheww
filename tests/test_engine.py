@@ -54,7 +54,7 @@ async def test_text_expense_is_recorded_confirmed_and_its_thread_cleared(engine,
     await engine.handle(text(10, "@nheww paguei 45 no almoço no Sabor Mineiro, pix"))
 
     [tx] = await store.find_transactions()
-    assert (tx["amount"], tx["method"], tx["person"], tx["category"]) == ("45.00", "pix", "Ana", "Restaurantes")
+    assert (tx["amount"], tx["method"], tx["person"], tx["categories"]) == ("45.00", "pix", "Ana", ["Restaurantes"])
     # The entry says who paid and who reported it.
     assert tuple(await db.fetchrow("SELECT user_id, created_by FROM transactions")) == (ana.id, ana.id)
     # The reply is to Ana and answers her message, with its Markdown made safe to show. Then

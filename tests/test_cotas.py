@@ -92,7 +92,7 @@ async def test_what_counts_is_what_was_spent_in_the_month(casa, ana):
     await entry(casa, "20", kind="refund", category="Restaurantes")
     gone = await entry(casa, "300", category="Restaurantes")
     await excluded(casa.store, gone)
-    draft = {"kind": "expense", "amount": "90.00", "category": "Restaurantes", "date": "2026-12-18", "currency": "BRL"}
+    draft = {"kind": "expense", "amount": "90.00", "categories": ["Restaurantes"], "date": "2026-12-18", "currency": "BRL"}
     thread = await casa.store.create_thread(1)
     await StoredConversa(casa.store).ask("Onde foi?", [], draft=draft, person=1, thread_id=thread, told_at=casa.now)
     assert await shown(ana) == [("Restaurantes", "110,00", "1.000,00", "890,00")]

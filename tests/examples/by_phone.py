@@ -82,7 +82,7 @@ class Phones:
             raise ValueError(f"no such categoria: {category}")
         made = await store.insert_transaction(
             kind=kind, amount=amount, currency="BRL", occurred_on=date.fromisoformat(day), hour=None, description=words, counterparty=party,
-            method=method, user_id=PEOPLE[who], created_by=PEOPLE[who], category_id=found["id"] if found else None,
+            method=method, user_id=PEOPLE[who], created_by=PEOPLE[who], category_ids=[found["id"]] if found else [],
         )
         return made["id"]
 
@@ -166,9 +166,10 @@ class Phones:
     async def ledger(self) -> list[dict[str, Any]]:
         """Every lançamento there is, by day."""
         rows = self.casa.db.rows(
-            "SELECT t.id, t.kind, t.amount_cents AS cents, CAST(t.occurred_on AS TEXT) AS day, p.name AS party, c.name AS category, t.method,"
+            "SELECT t.id, t.kind, t.amount_cents AS cents, CAST(t.occurred_on AS TEXT) AS day, p.name AS party, t.method,"
+            " (SELECT group_concat(c.name, ', ' ORDER BY x.place) FROM transaction_categories x JOIN categories c ON c.id = x.category_id WHERE x.transaction_id = t.id) AS category,"
             " u.name AS person, t.description, t.conta_id, t.to_conta_id, t.cartao_id FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
-            " LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN users u ON u.id = t.user_id"
+            " LEFT JOIN users u ON u.id = t.user_id"
             " WHERE t.status = 'confirmed' ORDER BY t.occurred_on, t.id"
         )
         return [dict(row) for row in rows]

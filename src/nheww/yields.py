@@ -115,7 +115,6 @@ def add_to(
             counterparty=store.db.value("SELECT bank FROM contas WHERE id = ?1", conta),
             method="unknown",
             user_id=owners[0]["user_id"] if len(owners) == 1 else None,
-            category_id=None,
             created_by=None,
             conta_id=conta,
             conferencia=number,

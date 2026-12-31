@@ -231,7 +231,8 @@ async def test_the_next_parcela_from_a_fatura_joins_its_purchase_on_the_same_car
     async def line(which: int, day: str, **more) -> dict:
         return await casa.store.insert_transaction(
             kind="expense", amount=100, currency="BRL", occurred_at=casa.now, description="Sofá", counterparty="Loja Azul", method="credit_card",
-            plan=plan(10000, 5, which=which, day=date.fromisoformat(day)), user_id=1, created_by=1, **more,
+            plan=plan(10000, 5, which=which, day=date.fromisoformat(day)), user_id=1, created_by=1,
+            category_ids=[casa.store.find_category("Casa")["id"]], **more,
         )  # fmt: skip
 
     first = await line(1, "2026-10-05", cartao_id=blue)

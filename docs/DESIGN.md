@@ -72,6 +72,7 @@ that must always hold are code, and the model is only told that they exist:
 | No more leaves a meta than was put into it | `metas.py`: every change adds it all up again in its own transaction, and is undone when the sum would be below zero |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
+| A gasto or an estorno has a categoria at least | `store.py` (`NeedsCategory`): no insert without one, and no correction that takes the last one away or makes a receita without one a gasto. The forms and the tools say it before that, each in its own words |
 | No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says that people do it under "Sua conta" (`web/remembered.py`) |
 | Nobody overwrites what they did not see | `web/entries.py`: a change names the revision it was made on, and an older one is refused with the entry as it is now |
 | nheww always answers whoever calls it, by its name or by replying to it | `router.py` (no model decides whether it was called) and `tools.py` (`stay_quiet` is refused) |
@@ -735,6 +736,10 @@ same rule as two columns, `spent` and `received`.
 - **Periods** (`Period`) are days of the casa, never moments, whatever the device's time zone: a month,
   a week (Sunday to Saturday), a year, or from one day to another. A device only names the days it is
   told. "Today" comes from the program too.
+- **The categorias are added up apart.** A lançamento may have several, and its whole amount counts in each
+  (`docs/adr/0001-whole-amount-in-each-categoria.md`). So the totals, the people and the methods are added up without looking at
+  them, each lançamento once, and a second query adds up each categoria. What is behind a figure, a cota or a search asks of
+  each lançamento whether it has a categoria (`filing.has`), and joins nothing that could give it twice.
 - **Money is whole cents** until it is written as text ("1.234,56"). The device adds nothing up, and
   the lengths of bars and columns are the only numbers it gets.
 - **Behind a figure** are the entries that add up to it: total, count and list come from one request.
@@ -2410,7 +2415,7 @@ anywhere: it is for what the household puts in it.
 
 **Merging** (`categories.merge`) is the one place where the entries of a category go to another.
 Removing one that is in use is a merge too, so the cotas have one place to follow (see "Cotas"). In one
-transaction it moves the entries, excluded and pending ones included, the options of open questions,
+transaction it moves the entries, excluded and pending ones included (one that had both has the one that stays once), the options of open questions,
 the names in the history, and the names that lead there. A stop in the middle leaves everything as
 it was. Habits need nothing: they are counted from the ledger. There is no undo, since afterwards
 nothing says which entries came from where. So the person is told how many move, the request carries
@@ -2696,7 +2701,7 @@ a border, and a dashed one when it is only expected.
 | `categories` | The household's list: name, accent-free slug (unique), what belongs in it. |
 | `former_categories` | What a category was called before a rename or a merge, and which one that is now. |
 | `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
-| `fixos`, `fixo_terms` | What is paid or received every month: its first and last month, and what it is (name, counterparty, category, day, amount) from each month on that it changed. |
+| `fixos`, `fixo_terms`, `fixo_categories` | What is paid or received every month: its first and last month, and what it is (name, counterparty, day, amount, and its categorias in their order) from each month on that it changed. |
 | `previstos` | What became of a fixo in one month: its lançamento, or that there was none, its line in the conversa, and whether it was shown and notified. No row: nothing happened yet. |
 | `fixo_offers` | The buttons in the conversa that create, change or end a fixo. A row is there for as long as its button. |
 | `cotas`, `cota_terms`, `cota_categories` | The cotas, and what each is (limit, categorias) from each month on that it changed. A limit of NULL: it ended. |
@@ -2709,7 +2714,8 @@ a border, and a dashed one when it is only expected.
 | `savings` | Money put into a meta (above zero) or taken out (below): when it happened, whose it was, who told it, in which message or form, its line in the conversa, and since when it is excluded. |
 | `saving_changes` | What was done to each of those, as `entry_changes` has it of an entry. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
-| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, the conta it left or reached (two of a transferência) and whether nheww filled it in, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. |
+| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, the conta it left or reached (two of a transferência) and whether nheww filled it in, who paid or received, who reported, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. |
+| `transaction_categories` | The categorias of each lançamento, in their order: one at least for a gasto or an estorno, and none twice. Of a purchase each parcela has its own. Read and written through `filing.py`. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
 | `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored, or found on an extrato (`conferencia_id`), with the rows that wrote (`touched`), and whether that was taken back; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to, the entry it shows and when it was deleted. See "The conversa" in section 2. |
@@ -2798,7 +2804,8 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
 ### Migrations
 
 The schema is a series of numbered SQL files in `src/nheww/migrations/`; the first, `0001_schema.sql`, is the whole
-schema and says what each table is for. A database keeps the number of the last one it ran, its
+schema as it was released and says what each table is for, and the others change it: `0002_several_categorias.sql` gave a lançamento,
+a fixo and what waits a list of categorias where each had one. A database keeps the number of the last one it ran, its
 version, in SQLite's own `user_version`, and in `application_id` that it is of this series (`SERIES` in `db.py`). `Database.initialize()` runs at every start, with the
 lock of "One nheww per database" held:
 
@@ -2824,6 +2831,9 @@ lock of "One nheww per database" held:
   SQLite changes most things about a column only by rebuilding its table, which others point at.
 - **A released migration never changes.** Databases that ran it will not run it again. Numbers
   missing or used twice stop the program, and the tests, before the database is touched.
+
+- **What a migration does to a real ledger** is tested on an invented one that the version before made, with all that it showed of
+  it (`tests/ledgers`).
 
 To add one, put the next number in that folder; the notes for writing it are at the top of
 `src/nheww/migrations/__init__.py`.
@@ -2959,7 +2969,6 @@ indexes are chosen.
 |---|---|---|
 | One month by category, through `ledger` | `transactions_report_idx`, covering | 0.1 ms |
 | One year by month and kind | `transactions_report_idx` | 2.4 ms |
-| One category over a year | `transactions_category_idx` | 0.4 ms |
 | Text search (`search LIKE '%padaria%'`, 20 results) | none: a scan | 0.8 ms |
 | Duplicate check before an insert | `transactions_dedupe_idx` | under 0.01 ms |
 | The entries of one counterparty | `transactions_counterparty_idx`, covering | 0.02 ms |
@@ -2967,19 +2976,20 @@ indexes are chosen.
 | Recording an entry (a transaction, counterparty looked up) | | 0.08 ms |
 | All time by category (full scan, by design) | none | 21 ms |
 
-- `transactions_report_idx (occurred_on, kind, amount_cents, category_id, user_id, method) WHERE
-  status = 'confirmed'`: the figures of any period, from the index alone. The `WHERE` matches the
-  `ledger` view's filter, which is what lets queries through the view use it. The last four columns
+- `transactions_report_idx (occurred_on, kind, amount_cents, user_id, method) WHERE
+  status = 'confirmed'`: the figures of any period, from the index alone, but for those of the categorias, which are looked up
+  in `transaction_categories` by each lançamento's number. The `WHERE` matches the
+  `ledger` view's filter, which is what lets queries through the view use it. The last three columns
   came with the Painel: they make the file 5% larger and long periods two to three times faster.
-- `transactions_category_idx (category_id, occurred_on)`: drilling into one category.
+- `transaction_categories_idx (category_id, transaction_id)`, unique: the lançamentos of one category, and none has it twice.
+  Those of a lançamento, in their order, are the table itself (its primary key, `WITHOUT ROWID`).
 - `transactions_dedupe_idx (amount_cents, occurred_on)`: "same amount within a day of this
   date".
 - No index for text search. Postgres had a trigram index for `search LIKE '%padaria%'`; SQLite
   has none, and reading every entry's lower-cased, accent-free text takes under a millisecond
   at this size.
-- `transactions_counterparty_idx (counterparty_id, kind, category_id) WHERE status =
-  'confirmed'`: the entries of one counterparty by kind and category ("quanto já pagamos pra
-  Ronalda?"), answered from the index alone. The count of entries per counterparty, kind and
+- `transactions_counterparty_idx (counterparty_id, kind) WHERE status = 'confirmed'`: the entries of one counterparty by
+  kind ("quanto já pagamos pra Ronalda?"), answered from the index alone. The count of entries per counterparty, kind and
   category that every run starts with is a full pass by design: 6 ms at 50,000 entries.
 - The view's joins to people, categories and counterparties are kept even when a query uses
   none of their columns (SQLite does not drop them through a view); each is a lookup by
@@ -3751,7 +3761,8 @@ Verified here, with the automated tests and manual runs:
   constraint, a broken reference, a `COMMIT`, an unfinished statement) leaves the data and the
   version as they were, tried twice, with one copy; no upgrade without a copy; a table that
   others point at rebuilt; a newer database, and those from before the series began anew, refused and
-  unchanged, also by the real program, each with its own advice; `nheww backup` from a second
+  unchanged, also by the real program, each with its own advice; an invented ledger of version 1 upgraded, and every figure, list,
+  cota, fixo, pending entry and history over HTTP as version 1 answered it, also from a copy put back with `nheww restore`; `nheww backup` from a second
   process while another has the database open writes a copy that opens at the same version.
 - **Several people at once:** one person is answered while another's run is still going; one
   person's messages are worked one at a time and in the order sent; five people sending four

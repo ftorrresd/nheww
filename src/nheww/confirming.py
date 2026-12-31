@@ -22,12 +22,12 @@ from __future__ import annotations
 
 import datetime as dt
 import html
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from . import bankwords, previstos
+from . import bankwords, filing, previstos
 from .previstos import Previsto, month_of, months_after, sentence
 from .store import Store, TooLate
 from .text import normalize
@@ -178,7 +178,7 @@ async def confirm(
             counterparty=one.counterparty,
             method=before["method"] if before else "unknown",
             user_id=before["user_id"] if before and one.kind == "income" else person,
-            category_id=one.category_id,
+            category_ids=one.category_ids,
             created_by=person,
             **(
                 {"cartao_id": before["cartao_id"]}
@@ -290,7 +290,7 @@ def match(
     kind: str,
     cents: int,
     counterparty: str,
-    category: str | None,
+    categories: Collection[str],
     description: str,
     day: dt.date,
 ) -> Match:
@@ -305,7 +305,7 @@ def match(
     def resembles(one: Previsto) -> bool:
         if abs(one.day - day) > NEAR:
             return False
-        same_amount = one.cents == cents and one.category == category
+        same_amount = one.cents == cents and filing.same(one.categories, categories)
         return f" {normalize(one.name)} " in about or (same_amount and not one.estimate)
 
     expected = [one for one in previstos.waiting(store.db, day + AHEAD) if one.kind == kind]

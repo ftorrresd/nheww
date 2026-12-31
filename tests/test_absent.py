@@ -183,7 +183,7 @@ async def test_neither_is_what_was_in_parcelas_yields_or_an_open_question(casa, 
     await lua_azul(ana)
     await added(ana, date="2026-11-02", amount="300", method="credit_card", installments=3)
     casa.llm.settles = [ronalda]
-    await tell(casa, "2026-11-10", "80", "Faxina", conta=number, method="pix", category=None)
+    await tell(casa, "2026-11-10", "80", "Faxina", conta=number, method="pix")
     seen = await checked(casa, ana, nubank(("20", "-80.00", "Pix enviado - RONALDA SOUZA")))
     assert absent(seen) == [] and seen["conferencia"]["asks"]  # first the question
     done = await tap(ana, seen["conferencia"]["asks"], "leave")
@@ -194,7 +194,7 @@ async def test_what_somebody_left_out_may_be_it(casa, ana):
     """A Pix of the same amount that Ana did not want to record: nobody knows whether it is what she had told."""
     number = await conta(ana)
     casa.llm.settles = [ronalda]
-    await tell(casa, "2026-11-12", "80", "Faxina", conta=number, method="boleto", category=None)
+    await tell(casa, "2026-11-12", "80", "Faxina", conta=number, method="boleto")
     seen = await checked(casa, ana, nubank(("10", "-80.00", "Pix enviado - RONALDA SOUZA")))
     done = await tap(ana, seen["conferencia"]["asks"], "leave")
     assert (done["conferencia"]["absent"], done["conferencia"]["step"]) == (0, "finished")

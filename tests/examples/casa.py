@@ -34,6 +34,12 @@ from tests.examples.example import NO_CONTA, NO_HOUR, Conta, Entry, Example, Mes
 from tests.helpers import ANA, BRUNO, FakeFiles, excluded, let_in
 
 
+def _in_one(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """An entry, a draft or the terms of a fixo, with its categorias as the examples say them: "Restaurantes"."""
+    rest = {name: value for name, value in entry.items() if name != "categories"}
+    return rest | ({"category": ", ".join(entry["categories"]) or None} if "categories" in entry else {})
+
+
 @dataclass
 class Seen:
     """What came of one message."""
@@ -124,7 +130,7 @@ class Casa:
             await self.store.add_note(note, ANA.id)
         now = self._clock[0]
         for one in example.fixos:
-            given = Given(one.name, one.counterparty, one.category, one.day, int(Decimal(str(one.amount)) * 100), one.varies)
+            given = Given(one.name, one.counterparty, (one.category,) if one.category else (), one.day, int(Decimal(str(one.amount)) * 100), one.varies)
             create(self.store, Device(1, ANA, "Celular", now, now), one.kind, f"{now:%Y-%m}", given)
         if example.before is not None:
             self._places["before"] = await self.store.add_message(
@@ -135,7 +141,7 @@ class Casa:
         now = self._clock[0]
         known = entry.time != NO_HOUR
         when = datetime.fromisoformat(f"{entry.date or now.date()} {(known and entry.time) or '12:00'}")
-        category = (await self.store.resolve_category(entry.category))[0] if entry.category else None
+        category = [(await self.store.resolve_category(entry.category))[0]] if entry.category else []
         person = people[entry.person or ANA.name]
         # When it was recorded is the clock's to say: as a rule, when it happened.
         recorded = when if entry.recorded is None else datetime.fromisoformat(f"{entry.recorded} 12:00")
@@ -146,7 +152,7 @@ class Casa:
             kind=entry.kind, amount=entry.amount, currency="BRL",
             occurred_on=when.date(), hour=when.time() if known else None,
             description=entry.description or entry.counterparty, counterparty=entry.counterparty,
-            method=entry.method, user_id=person, category_id=category,
+            method=entry.method, user_id=person, category_ids=category,
             installments=None if entry.installment else entry.installments,
             plan=plan(int(entry.amount * 100), entry.installments, which=entry.installment, day=when.date()) if entry.installment else None,
             notes=entry.notes, created_by=person,
@@ -200,7 +206,7 @@ class Casa:
             elif item["pending"] and item["pending"]["status"] == "discarded":
                 seen.discarded += 1
             elif item["kind"] == "question" and item["entry"] and item["entry"]["id"] not in before:
-                seen.shown.append(item["entry"])  # it was pending, and is recorded in its place
+                seen.shown.append(_in_one(item["entry"]))  # it was pending, and is recorded in its place
                 self._places[item["entry"]["id"]] = item["id"]
         for entry in seen.after.values():
             if entry["receipt"] and (kept := await self.store.get_attachment(entry["receipt"])):
@@ -214,11 +220,11 @@ class Casa:
             offer = self.store.db.row("SELECT * FROM fixo_offers WHERE message_id = ?1", item["id"])
             terms = offer["terms"] or {}
             amount = {"amount": f"{Decimal(terms['cents']) / 100:.2f}"} if "cents" in terms else {}
-            seen.fixos.append({"what": offer["what"], "month": offer["month"]} | terms | amount)
+            seen.fixos.append({"what": offer["what"], "month": offer["month"]} | _in_one(terms) | amount)
         elif item["kind"] == "text" or (item["text"] or "").startswith("Conferência de extratos"):
             seen.replies.append(to_plain(item["text"]))
         elif item["kind"] == "entry":
-            seen.shown.append(item["entry"])
+            seen.shown.append(_in_one(item["entry"]))
             if item["done"] == "a excluir":
                 seen.offered.append(item["entry"]["id"])
             self._places[item["entry"]["id"]] = item["id"]
@@ -229,7 +235,7 @@ class Casa:
             seen.questions.append(
                 {
                     "text": to_plain(item["text"]), "options": asked["options"],
-                    "about": asked["transaction_id"], "draft": asked["draft"],
+                    "about": asked["transaction_id"], "draft": _in_one(asked["draft"] or {}),
                 }
             )
         if item["kind"] in ("text", "question"):
@@ -254,7 +260,7 @@ class Casa:
         entries = [await self.store.as_recorded(row["id"]) for row in numbers]
         conversa = await self.store.conversa()
         return (
-            {entry["id"]: entry for entry in entries},
+            {entry["id"]: _in_one(entry) for entry in entries},
             [note["text"] for note in await self.store.list_notes()],
             {category["name"] for category in await self.store.list_categories()},
             max((item["changed"] for item in conversa), default=0),

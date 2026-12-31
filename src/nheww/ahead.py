@@ -112,7 +112,7 @@ class Ahead:
         self._money = Money(store)
         self._columns: tuple[tuple[Any, ...], list[Column]] = ((), [])
 
-    def of(self, period: Period, today: date | None = None, **only: int | str | None) -> Outlook:
+    def of(self, period: Period, today: date | None = None, **only: Any) -> Outlook:
         """`today` and `only` as in Money.figures. A previsto has a categoria, and neither a person nor
         a payment method: nobody knows yet who will pay it, or how."""
         today = today or self._db.today()
@@ -145,16 +145,14 @@ class Ahead:
             saved=saved,
         )
 
-    def _saved(self, first: date, last: date, only: dict[str, int | str | None]) -> int:
+    def _saved(self, first: date, last: date, only: dict[str, Any]) -> int:
         """What was put into metas has a person, and neither a categoria nor a payment method."""
-        if only.keys() & {"category", "method"}:
+        if only.keys() & {"categories", "method"}:
             return 0
         person = only.get("person")
         return metas.net(self._db, first, last, int(person) if person is not None else None)
 
-    def _waiting(
-        self, period: Period, today: date, only: dict[str, int | str | None]
-    ) -> list[Previsto]:
+    def _waiting(self, period: Period, today: date, only: dict[str, Any]) -> list[Previsto]:
         """The previstos that count in a period: of one that has not begun, all it expects; of this month,
         what is late too; of a longer one that runs, those of the months after this one."""
         state = period.state(today)
@@ -165,11 +163,9 @@ class Ahead:
             after = self._db.month_end(today) + timedelta(days=1)
             since = None if period.kind == "month" else after
         found = previstos.waiting(self._db, period.last, since)
-        if "category" in only:
+        if "categories" in only:
             found = [
-                one
-                for one in found
-                if one.kind == "expense" and one.category_id == only["category"]
+                one for one in found if one.kind == "expense" and _has(one, only["categories"])
             ]
         return found
 
@@ -205,9 +201,7 @@ class Ahead:
             )
         return columns
 
-    def by_month(
-        self, first: date, last: date, today: date, **only: int | str | None
-    ) -> list[InMonth]:
+    def by_month(self, first: date, last: date, today: date, **only: Any) -> list[InMonth]:
         """Each month of some, for nheww: those that have not begun only when there is something in them,
         and no further than a year from now, because a fixo has no end."""
         month = Period.month(first)
@@ -272,13 +266,15 @@ def _of(found: Sequence[Previsto], of: str) -> list[Previsto]:
     if of == "income":
         return [one for one in found if one.kind == "income"]
     by, _, key = of.partition(":")
+    category = int(key) if key.isdecimal() else None
     if by not in ("spending", "category"):  # a person or a method has none
         return []
-    return [
-        one
-        for one in found
-        if one.kind == "expense" and (not key or key == str(one.category_id or "none"))
-    ]
+    return [one for one in found if one.kind == "expense" and (not key or _has(one, [category]))]
+
+
+def _has(one: Previsto, categories: Iterable[int | None]) -> bool:
+    """All of these; None: it has none."""
+    return all(each in (one.category_ids or (None,)) for each in categories)
 
 
 def _signed(found: Sequence[Previsto], of: str) -> int:
@@ -293,14 +289,17 @@ def _with(parts: Sequence[Part], found: Sequence[Previsto]) -> list[Part]:
     all_of_them = {part.key: part for part in parts}
     for one in found:
         if one.kind == "expense":
-            key = one.category_id
-            part = all_of_them.get(key) or Part("category", key, one.category, 0, 0)
-            all_of_them[key] = replace(
-                part,
-                spending=part.spending + one.cents,
-                previstos=part.previstos + 1,
-                estimate=part.estimate or one.estimate,
+            of: Iterable[tuple[int | None, str | None]] = zip(
+                one.category_ids, one.categories, strict=True
             )
+            for key, name in list(of) or [(None, None)]:
+                part = all_of_them.get(key) or Part("category", key, name, 0, 0)
+                all_of_them[key] = replace(
+                    part,
+                    spending=part.spending + one.cents,
+                    previstos=part.previstos + 1,
+                    estimate=part.estimate or one.estimate,
+                )
     return sorted(
         all_of_them.values(), key=lambda part: (-part.spending, normalize(part.name or ""))
     )

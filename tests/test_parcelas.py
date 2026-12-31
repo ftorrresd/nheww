@@ -509,7 +509,7 @@ async def test_a_purchase_moves_whole_when_its_categoria_is_merged(casa):
     assert answer.status_code == 200, answer.text
     [line] = await lines(bruno)
     assert line["category"] == "Casa" and 1 in [item["entry"]["id"] for item in await casa.store.conversa(before) if item["entry"]]
-    assert {one["category"] for one in await casa.store.parcelas(1)} == {"Casa"}
+    assert {tuple(one["categories"]) for one in await casa.store.parcelas(1)} == {("Casa",)}
     for number, whole in ((1, True), (3, False)):
         told = [change for one in (await opened(ana, number, whole=whole))["history"] for change in one["changes"]]
         assert [(one["before"], one["after"]) for one in told] == [("Casa", "Mercado"), ("Mercado", "Casa")]
@@ -525,4 +525,4 @@ async def test_a_parcela_that_had_a_value_of_its_own_changes_with_the_whole_and_
     [line] = await lines(ana)
     answer = await ana.patch("/api/entries/1", json={"revision": line["revision"], "whole": True, "category": "Casa"})
     assert answer.json()["entry"]["revision"] > line["revision"]
-    assert {one["category"] for one in await casa.store.parcelas(1)} == {"Casa"}
+    assert {tuple(one["categories"]) for one in await casa.store.parcelas(1)} == {("Casa",)}

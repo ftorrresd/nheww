@@ -1181,7 +1181,7 @@ async def recorded(casa, person: int = 1, done: str = "registrado", **fields) ->
     category, _, _ = await casa.store.resolve_category(of.pop("category"), None)
     entry = await casa.store.insert_transaction(
         **of, currency="BRL", description="Almoço", user_id=person,
-        category_id=category, notes=None, created_by=person,
+        category_ids=[category], notes=None, created_by=person,
     )
     await StoredConversa(casa.store).show_entry(entry["id"], done, person=person)
     return entry["id"]

@@ -8,6 +8,9 @@ three lines, and every figure follows.
 An estorno is spending taken back, so what was spent in a period, on a categoria, by a person or with a
 method can be less than nothing. The figures give it as it is, and whoever shows them says it in words.
 
+A lançamento may have several categorias, and its whole amount counts in each. So the categorias are added up apart, and
+everything else (the totals, the people, the methods) is added up without them, each lançamento once.
+
 Amounts are whole cents from the table to the text that is shown. A period is made of days, and
 the day of a lançamento is already the casa's: only what day it is today needs the time zone.
 
@@ -30,6 +33,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Literal
 
+from . import filing
 from .db import COUNTS, RECEIVED, SPENT
 from .metas import Saving
 from .previstos import Previsto
@@ -41,7 +45,7 @@ FIRST_YEAR, LAST_YEAR = 1900, 2199
 MONTHS_BACK, MONTHS_AHEAD, FEWEST_MONTHS = 119, 12, 12
 
 _COUNTED = f"""
-    SELECT id, occurred_on, category_id AS category, user_id AS person, method,
+    SELECT id, occurred_on, user_id AS person, method,
            {SPENT.format(amount="amount_cents")} AS spent,
            {RECEIVED.format(amount="amount_cents")} AS received
     FROM transactions
@@ -150,8 +154,9 @@ class Part:
 
 @dataclass(frozen=True)
 class Figures:
-    """In cents. Each of the three lists of parts adds up to `spending`, largest first; the ones that
-    got back more than was spent are below zero, and last."""
+    """In cents. The people and the methods add up to `spending` each; the categorias do too, but for a lançamento
+    that has several, which is in each of them. Largest first; the ones that got back more than was spent
+    are below zero, and last."""
 
     income: int
     spending: int
@@ -195,12 +200,13 @@ class Listed:
 @dataclass(frozen=True)
 class Wanted:
     """What of the ledger is looked for, everything that is said here at once. `when`: "coming" is
-    what is after this month, and None is any day. `category` and `person` are ids, or "none"."""
+    what is after this month, and None is any day. `person` is an id, or "none", and so is each of
+    `categories`, of which a lançamento has all."""
 
     when: Period | Literal["coming"] | None = None
     words: str = ""  # each of them is in the description, the counterparty or the notes
     kind: str | None = None
-    category: str | None = None
+    categories: Sequence[str] = ()
     person: str | None = None
     method: str | None = None
 
@@ -233,23 +239,30 @@ class Money:
         self._db = store.db
         self._all_months: tuple[tuple[Any, ...], list[Month]] = ((), [])
 
-    def figures(
-        self, period: Period, today: date | None = None, **only: int | str | None
-    ) -> Figures:
+    def figures(self, period: Period, today: date | None = None, **only: Any) -> Figures:
         """`today`: as of another day than this one, which decides what is still coming. `only`: of one
-        category, person or method, by its key."""
+        `person` or `method`, by its key, or of what has all of some `categories`, by theirs."""
         which, values = _only(only)
         last = self._counts_until(period, today or self._db.today())
         rows = self._db.rows(
-            "SELECT category, person, method, sum(spent) AS spent, sum(received) AS received,"
+            "SELECT person, method, sum(spent) AS spent, sum(received) AS received,"
             " count(*) AS entries, count(*) FILTER (WHERE spent <> 0) AS spendings"
-            f" FROM ({_COUNTED}){which} GROUP BY 1, 2, 3",
+            f" FROM ({_COUNTED}){which} GROUP BY 1, 2",
+            period.first,
+            last,
+            *values,
+        )
+        by_category = self._db.rows(
+            "SELECT x.category_id AS category, sum(spent) AS spent, count(*) AS spendings"
+            f" FROM (SELECT * FROM ({_COUNTED}){which}) t"
+            " LEFT JOIN transaction_categories x ON x.transaction_id = t.id"
+            " WHERE spent <> 0 GROUP BY 1",
             period.first,
             last,
             *values,
         )
 
-        def parts(by: By) -> list[Part]:
+        def parts(by: By, rows: Sequence[Any]) -> list[Part]:
             sums: dict[Any, list[int]] = defaultdict(lambda: [0, 0])
             for row in rows:
                 if row["spendings"]:
@@ -263,9 +276,9 @@ class Money:
             income=sum(row["received"] for row in rows),
             spending=sum(row["spent"] for row in rows),
             entries=sum(row["entries"] for row in rows),
-            categories=parts("category"),
-            people=parts("person"),
-            methods=parts("method"),
+            categories=parts("category", by_category),
+            people=parts("person", rows),
+            methods=parts("method", rows),
             coming=self._db.value(
                 f"SELECT COALESCE(sum(spent), 0) FROM ({_COUNTED}){which}",
                 last + timedelta(days=1),
@@ -290,7 +303,7 @@ class Money:
             row["id"]: row["name"] for row in self._db.rows(f"SELECT id, name FROM {table}")
         }.get
 
-    def months(self, first: date, last: date, **only: int | str | None) -> list[Month]:
+    def months(self, first: date, last: date, **only: Any) -> list[Month]:
         """Every month from the one of `first` to the one of `last`, whole, the empty ones too."""
         which, values = _only(only)
         end = Period.month(last)
@@ -345,13 +358,14 @@ class Money:
         without: Collection[int] | None = None,
     ) -> Listed:
         """The lançamentos a figure is made of. `of`: "income", "spending", "left", "coming", or a part:
-        "category:3", "person:1", "method:pix", "category:none". `within`, `without`: only of these
-        categorias, or of all but these (cotas.py). Raises NoSuchFigure."""
+        "category:3", "person:1", "method:pix", "category:none". `within`: only what has any of these
+        categorias, each once; `without`: only what has none of them (cotas.py). Raises NoSuchFigure."""
         by, _, key = of.partition(":")
         name, only = None, {}
         if by in ("category", "person", "method") and key:
-            only = {by: self._key(by, key)}
-            name = self._names(by)(only[by])
+            its = self._key(by, key)
+            only = {"categories": [its]} if by == "category" else {by: its}
+            name = self._names(by)(its)
             if name is None and key not in ("none", "unknown"):
                 raise NoSuchFigure(of)
         elif of not in ("income", "spending", "left", "coming"):
@@ -359,13 +373,11 @@ class Money:
         which, values = _only(only)
         amount = {"income": "received", "left": "received - spent"}.get(of, "spent")
         counted = f"({_COUNTED}){which} {'AND' if which else 'WHERE'} ({amount}) <> 0"
-        for some, among in ((within, "IN"), (without, "NOT IN")):
+        for some, whether in ((within, ""), (without, "NOT ")):
             if some is not None:
                 values = [*values, json.dumps(sorted(some))]
-                counted += (
-                    f" AND COALESCE(category, 0) {among}"
-                    f" (SELECT value FROM json_each(?{len(values) + 2}))"
-                )
+                any_of = f"category_id IN (SELECT value FROM json_each(?{len(values) + 2}))"
+                counted += f" AND {whether}{filing.has_any(any_of, 'id')}"
         first, last = period.first, self._counts_until(period, self._db.today())
         if of == "coming":
             first, last = last + timedelta(days=1), period.last
@@ -397,13 +409,20 @@ class Money:
             add("t.occurred_on <= ?{n}", wanted.when.last)
         elif wanted.when == "coming":
             where.append("t.occurred_on > ?1")
-        for column, value in (("category_id", wanted.category), ("user_id", wanted.person)):
-            if value is not None:
-                by: By = "category" if column == "category_id" else "person"
-                key = self._key(by, value)
-                if key is not None and self._names(by)(key) is None:
-                    raise NoSuchFigure(f"{by}:{value}")
-                add(f"t.{column} IS ?{{n}}", key)
+
+        def known(by: By, value: str) -> int | str | None:
+            key = self._key(by, value)
+            if key is not None and self._names(by)(key) is None:
+                raise NoSuchFigure(f"{by}:{value}")
+            return key
+
+        for value in wanted.categories:
+            if (key := known("category", value)) is None:
+                where.append(filing.has_none())
+            else:
+                add(filing.has("category_id = ?{n}"), key)
+        if wanted.person is not None:
+            add("t.user_id IS ?{n}", known("person", wanted.person))
         if wanted.kind is not None:
             add("t.kind = ?{n}", wanted.kind)
         if wanted.method is not None:
@@ -416,7 +435,7 @@ class Money:
             add(clause, word)
         # Over the whole ledger the rows are read in their order. An index of all of them leads to one
         # at a time, eight times slower; those of a period or of a categoria are few.
-        whole = wanted.when is None and wanted.category is None
+        whole = wanted.when is None and not wanted.categories
         which = f"FROM transactions t{' NOT INDEXED' if whole else ''} WHERE {' AND '.join(where)}"
         amounts = {
             "spent": f"CASE WHEN {COUNTS} THEN {SPENT.format(amount='amount_cents')} ELSE 0 END",
@@ -461,12 +480,13 @@ class Money:
         for value, known in (
             (wanted.kind, draft.get("kind")),
             (wanted.method, draft.get("method")),
-            (self._called("category", wanted.category), draft.get("category")),
             (self._called("person", wanted.person), draft.get("person") or pending["person"]),
         ):
             if value is not None and known and normalize(known) != normalize(value):
                 return False
-        return True
+        has = {normalize(one) for one in draft.get("categories") or ()}
+        its = {normalize(self._called("category", one) or "") for one in wanted.categories}
+        return not has or its <= has
 
     def _called(self, by: By, key: str | None) -> str | None:
         """The name of what is wanted; "" for the ones without any."""
@@ -483,10 +503,22 @@ class Money:
         return int(key)
 
 
-def _only(only: dict[str, int | str | None]) -> tuple[str, list[int | str | None]]:
+def _only(only: Mapping[str, Any]) -> tuple[str, list[int | str | None]]:
     """-> a WHERE on what is counted, and its values, which come after the two of _COUNTED."""
-    where = " AND ".join(f"{column} IS ?{n}" for n, column in enumerate(only, start=3))
-    return (f" WHERE {where}" if where else ""), list(only.values())
+    where, values = [], []
+    for column, wanted in only.items():
+        for one in wanted if column == "categories" else (wanted,):
+            if column == "categories" and one is None:
+                where.append(filing.has_none("id"))
+                continue
+            values.append(one)
+            n = len(values) + 2
+            where.append(
+                filing.has(f"category_id = ?{n}", "id")
+                if column == "categories"
+                else f"{column} IS ?{n}"
+            )
+    return (f" WHERE {' AND '.join(where)}" if where else ""), values
 
 
 def _months_on(day: date, months: int) -> date:

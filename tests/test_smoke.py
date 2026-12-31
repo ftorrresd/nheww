@@ -152,7 +152,7 @@ async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, an
     assert (entry["kind"], entry["done"], entry["entry"]["amount"]) == ("entry", "registrado", "45.00")
     assert await store.queued_count() == 0
     [tx] = await store.find_transactions()
-    assert (tx["amount"], tx["method"], tx["person"], tx["category"]) == ("45.00", "pix", "Ana", "Restaurantes")
+    assert (tx["amount"], tx["method"], tx["person"], tx["categories"]) == ("45.00", "pix", "Ana", ["Restaurantes"])
 
     # What actually went to "DeepSeek": the first step, short and without thinking; then the run,
     # with the key, thinking settings, the tools, and on its second request the first answer's reasoning sent back together with the tool result.

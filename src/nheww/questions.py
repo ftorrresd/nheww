@@ -21,7 +21,7 @@ from decimal import Decimal
 from functools import cached_property
 from typing import Any
 
-from . import bankwords, confirming, faturas
+from . import bankwords, confirming, faturas, filing
 from .cartoes import Cartoes
 from .comparing import Entered
 from .conferencias import Waiting, all_waiting, answered, bank_of
@@ -245,7 +245,7 @@ class Asking:
         bank = bank_of(self._db, one.conta)
 
         def moved(counterparty: str, description: str, how: str = method, **more: int) -> New:
-            return New("transfer", counterparty, None, how, description, **more)
+            return New("transfer", counterparty, (), how, description, **more)
 
         yes, no = "Sim", "Não, foi outra coisa"
         match one.why:
@@ -272,7 +272,7 @@ class Asking:
                         Option(
                             f"fixo:{e.fixo}:{e.month}",
                             yes if single else f"{e.name}, {e.day:%d/%m}",
-                            New(e.kind, e.counterparty, e.category, method, e.name),
+                            New(e.kind, e.counterparty, e.categories, method, e.name),
                             previsto=e,
                         )
                         for e in expected
@@ -294,9 +294,9 @@ class Asking:
                 return Option("cash", yes, gives), Option(OTHER, no)
             case "yield":
                 # Only what was taken from a month in which nothing was left to take it from.
-                category = self._usual(bank) or next((c for c in self._numbers if normalize(c) == "contas"), None)  # fmt: skip
-                gives = New("expense", bank, category, method, "Ajuste de rendimento")
-                return (*((Option("yield", yes, gives),) if category else ()), Option(OTHER, no))
+                categories = self._usual(bank) or tuple(c for c in self._numbers if normalize(c) == "contas")  # fmt: skip
+                gives = New("expense", bank, categories, method, "Ajuste de rendimento")
+                return (*((Option("yield", yes, gives),) if categories else ()), Option(OTHER, no))
         others = [conta for conta in self._contas if conta.id != one.conta]
         what = "Transferência entre contas"
         # The contraparte is where the money went.
@@ -330,12 +330,12 @@ class Asking:
             Option(
                 f"{'refund' if came_in else 'category'}:{self._numbers[name]}",
                 _with_what(name, had.get(name), party),
-                New(kind, party, name, method, had.get(name) or what),
+                New(kind, party, (name,), method, had.get(name) or what),
             )
             for name in sorted(names, key=rank)
         ]
         if came_in and one.conta > 0:
-            return (Option("income", "Receita", New("income", party, None, method, what)),), tuple(
+            return (Option("income", "Receita", New("income", party, (), method, what)),), tuple(
                 options
             )
         first = max(1, SHOWN - len(resembling))
@@ -357,10 +357,12 @@ class Asking:
             if len(fitting) != 1 or slug == normalize(party or ""):
                 continue
             [use] = fitting
-            if use["kind"] == "transfer" or (use["category"] is None and use["kind"] in FILED):
+            if use["kind"] == "transfer" or (not use["categories"] and use["kind"] in FILED):
                 continue
             if bankwords.resemble(one.text, use["party"]):
-                gives = New(use["kind"], use["party"], use["category"], method, use["description"])
+                gives = New(
+                    use["kind"], use["party"], tuple(use["categories"]), method, use["description"]
+                )
                 found.append(Option(f"party:{use['party_id']}", f"É {use['party']}", gives))
         return tuple(found[:2])
 
@@ -406,7 +408,7 @@ class Asking:
             kind="income" if one.cents > 0 else "expense",
             cents=abs(one.cents),
             counterparty=party_of(one) or "",
-            category=one.draft.get("category"),
+            categories=one.draft.get("categories") or (),
             description=one.draft.get("description") or "",
             day=InParcelas(self._store).day(one),
         )
@@ -434,30 +436,32 @@ class Asking:
     def _by_method(self) -> dict[tuple[str, str], int]:
         """What is paid by Pix is seldom what is paid with the cartão."""
         rows = self._db.rows(
-            "SELECT t.method, c.name, count(*) AS uses FROM transactions t JOIN categories c ON c.id = t.category_id"
+            "SELECT t.method, c.name, count(*) AS uses FROM transactions t"
+            " JOIN transaction_categories x ON x.transaction_id = t.id JOIN categories c ON c.id = x.category_id"
             " WHERE t.status = 'confirmed' AND t.kind = 'expense' GROUP BY t.method, c.id"
         )
         return {(row["method"], row["name"]): row["uses"] for row in rows}
 
     @cached_property
     def _known(self) -> dict[str, list[dict[str, Any]]]:
-        """Every contraparte, by slug: each kind and categoria it had, the latest first, with what the last of them was."""
+        """Every contraparte, by slug: each kind and categorias it had, the latest first, with what the last of them was."""
         found: dict[str, list[dict[str, Any]]] = {}
         for row in self._db.rows(
-            "SELECT p.id AS party_id, p.name AS party, p.slug, t.kind, c.name AS category, t.description,"
+            f"SELECT p.id AS party_id, p.name AS party, p.slug, t.kind, {filing.names()}, t.description,"
             " max(t.occurred_on) AS latest FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
-            " LEFT JOIN categories c ON c.id = t.category_id WHERE t.status = 'confirmed'"
-            " GROUP BY p.id, t.kind, t.category_id ORDER BY latest DESC"
+            " WHERE t.status = 'confirmed'"
+            f" GROUP BY p.id, t.kind, {filing.key()} ORDER BY latest DESC"
         ):
             found.setdefault(row["slug"], []).append(dict(row))
         return found
 
     def _had(self, party: str) -> dict[str, str]:
         uses = self._known.get(normalize(party), ())
-        return {use["category"]: use["description"] for use in uses if use["kind"] in FILED and use["category"]}  # fmt: skip
+        return {name: use["description"] for use in uses if use["kind"] in FILED for name in use["categories"]}  # fmt: skip
 
-    def _usual(self, party: str) -> str | None:
-        return next(iter(self._had(party)), None)
+    def _usual(self, party: str) -> tuple[str, ...]:
+        uses = self._known.get(normalize(party), ())
+        return next((tuple(use["categories"]) for use in uses if use["kind"] in FILED and use["categories"]), ())  # fmt: skip
 
 
 # --- in words -------------------------------------------------------------------------------------------------

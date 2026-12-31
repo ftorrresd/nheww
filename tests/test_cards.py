@@ -68,7 +68,7 @@ def last_turn(conversa) -> tuple[str, list[str]]:
 
 
 def test_a_card_is_always_the_same_six_lines():
-    entry = {"id": 31, "kind": "expense", "amount": "45.00", "currency": "BRL", "date": "2026-12-01", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "installments": None}
+    entry = {"id": 31, "kind": "expense", "amount": "45.00", "currency": "BRL", "date": "2026-12-01", "counterparty": "Sabor Mineiro", "categories": ["Restaurantes"], "method": "pix", "installments": None}
     assert entry_card(entry) == (
         "• Pago a: Sabor Mineiro\n"
         "• Valor: R$ 45,00\n"
@@ -83,14 +83,14 @@ def test_a_card_is_always_the_same_six_lines():
 
 
 def test_the_first_label_says_which_way_the_money_went():
-    base = {"id": 7, "amount": 100, "counterparty": "Empresa X", "category": "Salário", "method": "ted"}
+    base = {"id": 7, "amount": 100, "counterparty": "Empresa X", "categories": ["Salário"], "method": "ted"}
     labels = {kind: entry_card(base | {"kind": kind}).split(":")[0] for kind in ("expense", "income", "transfer")}
     assert labels == {"expense": "• Pago a", "income": "• Recebido de", "transfer": "• Transferido para"}
 
 
 def test_payment_methods_are_named_as_people_name_them():
     def method(**entry) -> str:
-        return entry_card({"id": 7, "kind": "expense", "amount": 100, "counterparty": "Loja", "category": "Compras"} | entry).splitlines()[4]
+        return entry_card({"id": 7, "kind": "expense", "amount": 100, "counterparty": "Loja", "categories": ["Compras"]} | entry).splitlines()[4]
 
     assert method(method="credit_card") == "• Forma de pagamento: Crédito"
     assert method(method="credit_card", installments=3) == "• Forma de pagamento: Crédito em 3x"
@@ -102,7 +102,7 @@ def test_payment_methods_are_named_as_people_name_them():
 
 
 def test_what_is_not_known_yet_is_marked_and_so_is_an_entry_not_recorded_yet():
-    assert entry_card({"kind": "expense", "amount": 45, "currency": "BRL", "date": dt.date(2026, 12, 2), "counterparty": None, "category": "Restaurantes", "method": "pix"}) == (
+    assert entry_card({"kind": "expense", "amount": 45, "currency": "BRL", "date": dt.date(2026, 12, 2), "counterparty": None, "categories": ["Restaurantes"], "method": "pix"}) == (
         "• Pago a: a informar\n"
         "• Valor: R$ 45,00\n"
         "• Data: 02/12/2026\n"
@@ -368,7 +368,7 @@ async def test_a_typed_answer_to_such_a_question_is_routed_with_the_card_in_plai
     # It is of the day he told, though the model did not repeat it.
     assert conversa.sent[-1]["text"] == "✅ Registrei o pagamento à Ronalda." and conversa.done == []
     [entry] = await store.find_transactions()
-    assert (entry["category"], entry["date"]) == ("Diarista", "2026-11-30")
+    assert (entry["categories"], entry["date"]) == (["Diarista"], "2026-11-30")
 
 
 async def test_a_question_about_an_entry_recorded_earlier_shows_that_entry(engine, llm, conversa, ana):
@@ -420,7 +420,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     # With no day given, the entry is shown with the day of the message it came in.
     assert question.entry == {
         "kind": "expense", "amount": Decimal("45.90"), "date": toolbox.run.written_at.date(),
-        "counterparty": None, "category": None, "method": None, "card": None, "account": None, "to_account": None, "currency": "BRL", "description": None, "time": None, "person": None, "notes": None,
+        "counterparty": None, "method": None, "card": None, "account": None, "to_account": None, "currency": "BRL", "description": None, "time": None, "person": None, "notes": None,
         "installments": None, "amount_is": None, "installment": None, "installments_left": None, "purchase_date": None,
     }
     assert toolbox.only_asked  # still a run that only asked
@@ -441,7 +441,7 @@ async def said_now(store, person) -> int:
 async def test_the_router_reads_a_pending_question_without_markup(store, llm, ana):
     thread = await store.create_thread(ana.id)
     await store.add_message(thread_id=thread, direction="in", kind="text", user_id=ana.id, text="paguei 45 no almoço")
-    draft = {"kind": "expense", "amount": 45, "category": "Restaurantes", "method": "pix"}
+    draft = {"kind": "expense", "amount": 45, "categories": ["Restaurantes"], "method": "pix"}
     await store.add_question(thread, "Onde foi <b>o almoço</b>?", [], user_id=ana.id, draft=draft | {"date": "2026-12-01"})
     llm.route('{"kind": "answer", "thread": 1}')
     await Router(store, llm).route(ana, text(11, "no sabor mineiro"), await said_now(store, ana), dt.datetime.now(dt.UTC))

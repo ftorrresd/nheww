@@ -62,7 +62,7 @@ def google(monkeypatch) -> FakeGoogle:
 async def record(casa: Casa, amount: str, shop: str) -> None:
     await casa.store.insert_transaction(
         kind="expense", amount=Decimal(amount), currency="BRL", occurred_at=casa.now, description=shop, counterparty=shop,
-        method="pix", user_id=1, category_id=(await casa.store.resolve_category("Restaurantes"))[0], created_by=1,
+        method="pix", user_id=1, category_ids=[(await casa.store.resolve_category("Restaurantes"))[0]], created_by=1,
     )
 
 

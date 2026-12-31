@@ -54,6 +54,7 @@ from . import (
     cardwords,
     confirming,
     faturas,
+    filing,
     inparcelas,
     metas,
     paying,
@@ -436,10 +437,10 @@ class Reconciling:
         }
         found = []
         for row in self._db.rows(
-            "SELECT t.*, p.name AS counterparty, c.name AS category, u.name AS person, COALESCE(q.parcelas, 1) AS parcelas FROM transactions t"
+            f"SELECT t.*, p.name AS counterparty, {filing.names()}, {filing.ids()}, u.name AS person, COALESCE(q.parcelas, 1) AS parcelas FROM transactions t"
             " LEFT JOIN purchases q ON q.id = t.purchase_id"
             " JOIN counterparties p ON p.id = t.counterparty_id"
-            " LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN users u ON u.id = t.user_id"
+            " LEFT JOIN users u ON u.id = t.user_id"
             " WHERE t.status = 'confirmed' AND t.currency = 'BRL'"
             " AND t.occurred_on BETWEEN ?1 AND ?2 ORDER BY t.id",
             earliest,
@@ -670,7 +671,7 @@ class Reconciling:
             known = self._known(each)
             if known is None:
                 if not on_a_card and self._transfers.is_own_salary(each) and self._is_news(each):
-                    new = New("income", "Salário", None, bankwords.method(each.text) or "bank_transfer", "Salário")  # fmt: skip
+                    new = New("income", "Salário", (), bankwords.method(each.text) or "bank_transfer", "Salário")  # fmt: skip
                     self._add(number, each, new, "program")
                     done += 1
                 continue
@@ -686,9 +687,9 @@ class Reconciling:
             elif not any(near(each.cents, one.told.cents) for one in fitting) and not suspects(
                 item, known["counterparty"], set()
             ):
-                category = self._always(known["counterparty_id"], each.cents, each.called)
-                if category is not None and not (on_a_card and category["kind"] == "income"):
-                    self._add(number, each, New(**category, counterparty=known["counterparty"], method=bankwords.method(each.text) or known["method"], description=known["description"]), "program")  # fmt: skip
+                always = self._always(known["counterparty_id"], each.cents, each.called)
+                if always is not None and not (on_a_card and always["kind"] == "income"):
+                    self._add(number, each, New(**always, counterparty=known["counterparty"], method=bankwords.method(each.text) or known["method"], description=known["description"]), "program")  # fmt: skip
                     done += 1
         return done
 
@@ -715,12 +716,12 @@ class Reconciling:
             return "done"
         if (fee := cardwords.fee(each.text)) is not None:
             bank = bank_of(self._db, each.conta) or cartao.name
-            category = self._charges(bank, fee)
-            if category is None:
+            categories = self._charges(bank, fee)
+            if not categories:
                 return ""
             kind = "refund" if back else "expense"
             of = refunding.of_fee(self._db, cartao.id, each.day, each.cents, fee) if back else None
-            self._add(number, each, New(kind, bank, category, "credit_card", fee, refund_of=of), "program")  # fmt: skip
+            self._add(number, each, New(kind, bank, categories, "credit_card", fee, refund_of=of), "program")  # fmt: skip
             return "done"
         if not back:
             return ""
@@ -734,20 +735,20 @@ class Reconciling:
         )
         if found is None:
             return ""
-        new = New("refund", found.counterparty, found.category, "credit_card", found.description, refund_of=found.purchase)  # fmt: skip
+        new = New("refund", found.counterparty, found.categories, "credit_card", found.description, refund_of=found.purchase)  # fmt: skip
         self._add(number, each, new, "program")
         return "done"
 
-    def _charges(self, bank: str, what: str) -> str | None:
-        """The categoria of what a bank charges for itself: the one that this had before, or Contas."""
+    def _charges(self, bank: str, what: str) -> tuple[str, ...]:
+        """The categorias of what a bank charges for itself: the ones that this had before, or Contas."""
         had = self._db.value(
-            "SELECT c.name FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id JOIN categories c ON c.id = t.category_id"
-            " WHERE t.status = 'confirmed' AND p.slug = ?1 AND t.description = ?2 ORDER BY t.occurred_on DESC, t.id DESC LIMIT 1",
+            f"SELECT {filing.names()} FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
+            f" WHERE t.status = 'confirmed' AND NOT {filing.has_none()} AND p.slug = ?1 AND t.description = ?2 ORDER BY t.occurred_on DESC, t.id DESC LIMIT 1",
             normalize(bank),
             what,
         )
         contas = self._store.find_category("Contas")
-        return had or (contas["name"] if contas else None)
+        return tuple(had or ()) or ((contas["name"],) if contas else ())
 
     def _paid_a_fatura(self, number: int, each: Seen) -> bool:
         """The bank of a conta says that it paid a fatura. -> is it known which one?"""
@@ -777,7 +778,7 @@ class Reconciling:
                 self._store.correct(told[0].id, {"cartao_id": cartao.id}, conferencia=number)
         else:
             method = bankwords.method(each.text) or "unknown"
-            new = New("transfer", cartao.name, None, method, paying.DESCRIPTION, cartao=cartao.id)
+            new = New("transfer", cartao.name, (), method, paying.DESCRIPTION, cartao=cartao.id)
             self._record(number, each, new, "program")
 
     def _for_a_meta(self, left: Sequence[Seen], ours: Collection[int] = ()) -> int:
@@ -897,7 +898,7 @@ class Reconciling:
             self._wait(each, Doubt("which", tuple(may_be), one.counterparty))
             return True
         method = bankwords.method(each.text) or "unknown"
-        self._add(number, each, New(kind, one.counterparty, one.category, method, one.name), "program")  # fmt: skip
+        self._add(number, each, New(kind, one.counterparty, one.categories, method, one.name), "program")  # fmt: skip
         return True
 
     def _known(self, each: Seen) -> Row | None:
@@ -929,11 +930,10 @@ class Reconciling:
     def _answers(self, called: str, cents: int) -> list[Row]:
         """The lançamentos that people said the movimentos with these words are, the latest first."""
         return self._db.rows(
-            "SELECT t.*, p.name AS counterparty, c.name AS category FROM movimentos m"
+            f"SELECT t.*, p.name AS counterparty, {filing.names()}, {filing.ids()} FROM movimentos m"
             " JOIN conciliacoes l ON l.movimento_id = COALESCE(m.same_as, m.id) AND l.said_by = 'person'"
             " JOIN transactions t ON t.id = l.transaction_id AND t.status = 'confirmed'"
             " JOIN counterparties p ON p.id = t.counterparty_id"
-            " LEFT JOIN categories c ON c.id = t.category_id"
             " WHERE m.called = ?1 AND (m.cents < 0) = ?2 ORDER BY m.occurred_on DESC, m.id DESC",
             called,
             cents < 0,
@@ -944,7 +944,7 @@ class Reconciling:
         rows = self._answers(each.called, each.cents) if each.called else []
         if not rows or (bankwords.apart(each.text, self._holders()) is None and not self._transfers.perhaps(each)):  # fmt: skip
             return None
-        went = {(row["kind"], row["counterparty_id"], row["category_id"], row["cartao_id"], _other(row, each.cents)) for row in rows}  # fmt: skip
+        went = {(row["kind"], row["counterparty_id"], frozenset(row["category_ids"]), row["cartao_id"], _other(row, each.cents)) for row in rows}  # fmt: skip
         last = rows[0]
         other = _other(last, each.cents)
         gone = (other is not None and other not in self._store.live_contas()) or (
@@ -952,35 +952,30 @@ class Reconciling:
         )
         if len(went) > 1 or gone or other == each.conta:
             return None
-        return New(last["kind"], last["counterparty"], last["category"], last["method"], last["description"], last["cartao_id"], other)  # fmt: skip
+        return New(last["kind"], last["counterparty"], tuple(last["categories"]), last["method"], last["description"], last["cartao_id"], other)  # fmt: skip
 
     def _holders(self) -> list[str]:
         return [row["name"] for row in self._db.rows("SELECT DISTINCT name FROM conta_holders")]
 
     def _always(self, counterparty: int, cents: int, called: str = "") -> dict[str, Any] | None:
-        """The kind and the categoria that all of this contraparte had, going the same way; None when it had several. What people
+        """The kind and the categorias that all of this contraparte had, going the same way; None when it had several. What people
         answered of the words `called` counts before the rest of it."""
-        said = (
-            {(row["kind"], row["category"]) for row in self._answers(called, cents)}
-            if called
-            else set()
-        )
-        if len(said) == 1:
-            [(kind, category)] = said
-            return None if kind == "transfer" else {"kind": kind, "category": category}
+        said = self._answers(called, cents) if called else []
+        if len({(row["kind"], frozenset(row["category_ids"])) for row in said}) == 1:
+            kind, categories = said[0]["kind"], tuple(said[0]["categories"])
+            return None if kind == "transfer" else {"kind": kind, "categories": categories}
         rows = self._db.rows(
-            "SELECT DISTINCT t.kind, c.name AS category FROM transactions t"
-            " LEFT JOIN categories c ON c.id = t.category_id"
+            f"SELECT t.kind, {filing.names()}, max(t.id) FROM transactions t"
             " WHERE t.status = 'confirmed' AND t.counterparty_id = ?1"
-            " AND (t.kind = 'transfer' OR (t.kind = 'expense') = ?2)",
+            f" AND (t.kind = 'transfer' OR (t.kind = 'expense') = ?2) GROUP BY t.kind, {filing.key()}",
             counterparty,
             cents < 0,
         )
         if len(rows) != 1 or rows[0]["kind"] == "transfer":
             return None
-        if rows[0]["category"] is None and rows[0]["kind"] in FILED:
+        if not rows[0]["categories"] and rows[0]["kind"] in FILED:
             return None
-        return dict(rows[0])
+        return {"kind": rows[0]["kind"], "categories": tuple(rows[0]["categories"])}
 
     def _add(self, number: int, each: Seen, new: New, said_by: SaidBy) -> None:
         """Nobody told it. Its amount and its day are the bank's. It may be a previsto that waits, which it confirms, or that somebody
@@ -991,7 +986,7 @@ class Reconciling:
             kind=new.kind,
             cents=abs(each.cents),
             counterparty=new.counterparty,
-            category=new.category,
+            categories=new.categories,
             description=new.description,
             day=day,
         )
@@ -1018,7 +1013,7 @@ class Reconciling:
             return
         if (surely := expected.surely) is not None:
             # What it is called is what the casa calls it: only the bank told it.
-            new = replace(new, category=surely.category, description=surely.name, counterparty=surely.counterparty)  # fmt: skip
+            new = replace(new, categories=surely.categories, description=surely.name, counterparty=surely.counterparty)  # fmt: skip
             confirming.settle(store, surely, self._record(number, each, new, said_by, alone=True), None)  # fmt: skip
             return
         if expected.perhaps:
@@ -1057,7 +1052,7 @@ class Reconciling:
         if cartao is not None and new.kind != "transfer":
             method = "credit_card"
             of = self._user_of(cartao, each.digits) or self._holder(cartao) or of
-        category = store.find_category(new.category) if new.category else None
+        found = [store.find_category(one) for one in new.categories]
         entered = _entered(each)
         divided = entered.in_parcelas and new.kind == "expense" and not alone
         # "Loja Azul 03/10" would be the name of the fourth one too.
@@ -1073,7 +1068,7 @@ class Reconciling:
             counterparty=called(new.counterparty),
             method=method,
             user_id=of,
-            category_id=category["id"] if category else None,
+            category_ids=[one["id"] for one in found if one],
             created_by=person,
             refund_of=new.refund_of,
             **self._sides_of(each, new),
@@ -1185,7 +1180,7 @@ class Reconciling:
                     kind=row["kind"],
                     counterparty=row["counterparty"],
                     description=row["description"],
-                    category=row["category"],
+                    categories=tuple(row["categories"]),
                     method=row["method"],
                     person=row["person"],
                     revision=seen.get(told.id),
@@ -1613,7 +1608,7 @@ class Reconciling:
         if (other := doubt.draft.get("to_or_from")) is not None:  # they had said which conta it was
             again = waiting(self._db, doubt.id)
             new = New(
-                "transfer", doubt.counterparty or "", None, doubt.method, "", other=other or None
+                "transfer", doubt.counterparty or "", (), doubt.method, "", other=other or None
             )
             return self._transfers.said(number, again, new, person)
         left = self.left(number)
@@ -1650,7 +1645,7 @@ class Reconciling:
         if party is None:
             return None
         if draft.get("description"):
-            return New(draft["kind"], party, draft.get("category"), doubt.method, draft["description"])  # fmt: skip
+            return New(draft["kind"], party, tuple(draft.get("categories") or ()), doubt.method, draft["description"])  # fmt: skip
         last = self._db.row(
             "SELECT t.counterparty_id, t.description FROM transactions t JOIN counterparties p"
             " ON p.id = t.counterparty_id WHERE p.slug = ?1 AND t.status = 'confirmed'"
@@ -1675,7 +1670,7 @@ class Reconciling:
     def _as_said(self, number: int, doubt: Waiting, new: New, person: int) -> int | None:
         """The new lançamento that a person says it is. None: there is one it may be, or a previsto, and they are asked about that, once,
         with what they said kept for the answer "É outro"."""
-        draft = doubt.draft | {"kind": new.kind, "counterparty": new.counterparty, "category": new.category, "description": new.description, "method": new.method}  # fmt: skip
+        draft = doubt.draft | {"kind": new.kind, "counterparty": new.counterparty, "categories": list(new.categories) or None, "description": new.description, "method": new.method}  # fmt: skip
         entered = _entered(doubt)
         said = replace(doubt, draft=draft)
         surely = None
@@ -1692,7 +1687,7 @@ class Reconciling:
                 kind=new.kind,
                 cents=abs(doubt.cents),
                 counterparty=new.counterparty,
-                category=new.category,
+                categories=new.categories,
                 description=new.description,
                 day=self._parcelas.day(doubt),
             )
@@ -1729,12 +1724,11 @@ class Reconciling:
         self._store.settle_pending(number, "recorded", person, None, entry)
         self._keep(doubt.movimento, entry, "person", self._last_change(entry))
         row = self._db.row(
-            "SELECT t.*, p.name AS counterparty, c.name AS category FROM transactions t"
-            " JOIN counterparties p ON p.id = t.counterparty_id"
-            " LEFT JOIN categories c ON c.id = t.category_id WHERE t.id = ?1",
+            f"SELECT t.*, p.name AS counterparty, {filing.names()} FROM transactions t"
+            " JOIN counterparties p ON p.id = t.counterparty_id WHERE t.id = ?1",
             entry,
         )
-        new = New(row["kind"], row["counterparty"], row["category"], row["method"], row["description"], row["cartao_id"], _other(row, doubt.cents))  # fmt: skip
+        new = New(row["kind"], row["counterparty"], tuple(row["categories"]), row["method"], row["description"], row["cartao_id"], _other(row, doubt.cents))  # fmt: skip
         self._do(doubt.conferencia, [(one, new) for one in others if one.id != number], person)
 
     def _after(self, number: int) -> None:
@@ -1834,7 +1828,7 @@ class _Every:
 def _side(
     row: Mapping[str, Any], cents: int, contas: frozenset[int] | None, *, either_way: bool = False
 ) -> Told:
-    rest = [row[name] for name in ("kind", "description", "category_id", "method", "user_id", "notes", "purchase_id", "attachment_id")]  # fmt: skip
+    rest = [row[name] for name in ("kind", "description", "category_ids", "method", "user_id", "notes", "purchase_id", "attachment_id")]  # fmt: skip
     return Told(
         row["id"],
         row["occurred_on"],

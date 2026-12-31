@@ -55,7 +55,7 @@ async def entry(casa, category: str, amount: int = 45, counterparty: str = "Sabo
     of, _, _ = await casa.store.resolve_category(category)
     made = await casa.store.insert_transaction(
         kind="expense", amount=amount, currency="BRL", occurred_at=casa.now, description="Almoço",
-        counterparty=counterparty, method="pix", user_id=person, category_id=of, created_by=person, **more,
+        counterparty=counterparty, method="pix", user_id=person, category_ids=[of], created_by=person, **more,
     )  # fmt: skip
     await StoredConversa(casa.store).show_entry(made["id"], "registrado", person=person)
     return made["id"]
@@ -109,7 +109,7 @@ async def test_a_categoria_has_a_name(ana, name):
 
 async def test_a_new_name_shows_everywhere(casa, ana, bruno):
     lunch = await entry(casa, "Mercado")
-    await casa.store.update_transaction(lunch, {"category": "Restaurantes"}, by=1)
+    await casa.store.update_transaction(lunch, {"categories": ["Restaurantes"]}, by=1)
     before = casa.db.ledger
     answer = await bruno.patch(f"/api/categories/{await number(bruno, 'Restaurantes')}", json={"name": "Comer fora", "description": "Bar e restaurante"})
     assert answer.status_code == 200
@@ -129,8 +129,8 @@ async def test_a_new_name_shows_everywhere(casa, ana, bruno):
 async def test_merging_moves_everything_and_leaves_one(casa, ana, bruno):
     kept, moved = await entry(casa, "Restaurantes"), await entry(casa, "Delivery", 60, "Zebra Azul")
     corrected = await entry(casa, "Delivery", 70, "Zebra Azul")
-    await casa.store.update_transaction(corrected, {"category": "Restaurantes"}, by=1)
-    await casa.store.update_transaction(corrected, {"category": "Mercado"}, by=1)
+    await casa.store.update_transaction(corrected, {"categories": ["Restaurantes"]}, by=1)
+    await casa.store.update_transaction(corrected, {"categories": ["Mercado"]}, by=1)
     gone = await entry(casa, "Delivery", 80, "Zebra Azul")
     await excluded(casa.store, gone)
     casa.llm.queue(use(("ask_question", {"question": "Foi para a casa?", "options": ["Delivery", "Restaurantes"], "entry": {"kind": "expense", "amount": 33, "category": "Delivery"}})))
@@ -152,7 +152,7 @@ async def test_merging_moves_everything_and_leaves_one(casa, ana, bruno):
     assert [one["changes"] for one in history] == [[], [], [{"what": "Categoria", "before": "Restaurantes", "after": "Mercado"}]]
     # What nheww knows of who is usually paid for what followed too.
     [habit] = [one for one in await casa.store.counterparty_habits() if one["name"] == "Zebra Azul"]
-    assert {use["category"] for use in habit["uses"]} == {"Restaurantes", "Mercado"}
+    assert {tuple(use["categories"]) for use in habit["uses"]} == {("Restaurantes",), ("Mercado",)}
     await bruno.post(f"/api/entries/{gone}/restore")
     assert (gone, "Restaurantes") in await lines(bruno)
     assert casa.store.find_category("DELIVERY")["name"] == "Restaurantes"
@@ -185,8 +185,8 @@ async def test_merging_again_when_the_answer_was_lost_does_nothing_more(casa, an
 
 async def test_a_stop_at_any_point_of_a_merge_leaves_all_of_it_or_none(casa, ana):
     await entry(casa, "Delivery")
-    await casa.store.update_transaction(1, {"category": "Mercado"}, by=1)
-    await casa.store.update_transaction(1, {"category": "Delivery"}, by=1)
+    await casa.store.update_transaction(1, {"categories": ["Mercado"]}, by=1)
+    await casa.store.update_transaction(1, {"categories": ["Delivery"]}, by=1)
     await casa.store.offer_merge(await number(ana, "Delivery"), await number(ana, "Restaurantes"), user_id=1)
     whole = "\n".join(casa.db.conn.iterdump())
     delivery, food = await number(ana, "Delivery"), await number(ana, "Restaurantes")

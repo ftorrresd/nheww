@@ -189,7 +189,7 @@ async def test_a_tap_and_words_at_the_same_moment_the_first_counts(casa, ana, br
     release.set()
     await casa.engine.idle()
     [entry] = await ledger(casa)
-    assert entry["category"] == "Diarista" and turns == []
+    assert entry["categories"] == ["Diarista"] and turns == []
     told = (await items(ana))[-1]
     assert told["text"] == (
         "⚠️ Bruno respondeu primeiro, Ana, e o lançamento já está registrado. "
@@ -512,13 +512,13 @@ async def test_a_tap_counts_once_wherever_the_program_stops(tmp_path, settings, 
         await engine.start()
         await engine.handle(Inbound(ANA.id, button=(1, 0)))
         assert await store.queued_count() == 0
-        entries = [(e["category"], e["date"], e["person"]) for e in await store.find_transactions()]
+        entries = [(e["categories"], e["date"], e["person"]) for e in await store.find_transactions()]
         shown = [(i["id"], i["kind"], i["text"], bool(i["entry"])) for i in await store.conversa() if i["direction"] == "out"]
         await db.close()
         return died, entries, shown
 
     _, *whole = await life(tmp_path / "whole.db", None)
-    assert whole == [[("Diarista", "2026-12-01", "Bruno")], [(2, "question", "", True)]]
+    assert whole == [[(["Diarista"], "2026-12-01", "Bruno")], [(2, "question", "", True)]]
     at, died = 0, True
     while died:
         died, *came = await life(tmp_path / f"{at}.db", at)

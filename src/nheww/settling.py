@@ -21,7 +21,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError
 
-from . import bankwords
+from . import bankwords, filing
 from .comparing import Entered, Told, like, near, the_one
 from .conferencias import Why
 from .llm import LLM
@@ -40,7 +40,7 @@ def may_be_new(cents: int, conta: int) -> tuple[str, ...]:
     return ("refund",) if conta < 0 < cents else NEW[cents > 0]
 
 
-FILED = ("expense", "refund")  # they always have a categoria
+FILED = filing.IN_CATEGORIES
 
 
 # --- what it is asked, and what it answers -------------------------------------------------------------
@@ -54,7 +54,7 @@ class Candidate:
     kind: str
     counterparty: str
     description: str
-    category: str | None
+    categories: tuple[str, ...]
     method: str
     person: str | None
     revision: int | None  # what was seen of it: another one, and it is to be looked at again
@@ -98,17 +98,17 @@ class Known:
                 return one["name"]
         return None
 
-    def always(self, counterparty: str, kind: str) -> str | None:
-        """The one categoria that everything of this contraparte has had."""
+    def always(self, counterparty: str, kind: str) -> tuple[str, ...]:
+        """The categorias that everything of this contraparte has had; none, when that was not always the same."""
         slug = normalize(counterparty)
         had = {
-            use["category"]
+            tuple(use["categories"])
             for one in self.habits
             if normalize(one["name"]) == slug
             for use in one["uses"]
             if use["kind"] == kind
         }
-        return had.pop() if len(had) == 1 else None
+        return had.pop() if len(had) == 1 else ()
 
     def knows(self, counterparty: str) -> bool:
         there = [one["name"] for one in self.habits] + [party for party, _ in self.expected]
@@ -132,7 +132,7 @@ class Is:
 class New:
     kind: str
     counterparty: str
-    category: str | None
+    categories: tuple[str, ...]
     method: str
     description: str
     # Of a transferência, which only a person says it is:
@@ -288,7 +288,7 @@ def context(part: Part) -> str:
         lines += ["", "# Known counterparties (what their entries have been, and how many)"]
         for one in known.habits:
             uses = "; ".join(
-                f"{use['kind']}, {quoted(use['category']) if use['category'] else 'no category'}, {use['entries']}"
+                f"{use['kind']}, {', '.join(map(quoted, use['categories'])) or 'no category'}, {use['entries']}"
                 for use in one["uses"]
             )
             lines.append(f"- {quoted(one['name'])} | {uses}")
@@ -314,7 +314,7 @@ def context(part: Part) -> str:
             marks += "" if one.fits else ", elsewhere"
             said = [
                 one.kind,
-                one.category and quoted(one.category),
+                *map(quoted, one.categories),
                 one.method,
                 one.person and quoted(one.person),
             ]
@@ -447,14 +447,15 @@ def _new(one: One, item: Item, known: Known, taken: set[int]) -> Answer | str:
         return f"money that went {'in' if item.came_in else 'out'} is {' or '.join(kinds)}"
     if not one.counterparty or not normalize(one.counterparty) or not one.description:
         return "a new one needs counterparty and description"
-    category = known.always(one.counterparty, one.kind)
-    if category is None and one.category:
+    categories = known.always(one.counterparty, one.kind)
+    if not categories and one.category:
         category = known.category(one.category)
         if category is None:
             return "that category is not on the list"
         if normalize(category) == "outros" and not known.knows(one.counterparty):
             return "what it was for is not known, so it is a doubt, what_for"
-    if category is None and one.kind in FILED:
+        categories = (category,)
+    if not categories and one.kind in FILED:
         return "a new one of this kind needs a category of the list"
     if suspects(item, one.counterparty, taken):
         return (
@@ -463,7 +464,7 @@ def _new(one: One, item: Item, known: Known, taken: set[int]) -> Answer | str:
     method = bankwords.method(item.text) or one.method or "unknown"
     if item.entered.conta < 0:
         method = "credit_card"
-    return New(one.kind, one.counterparty, category, method, one.description)
+    return New(one.kind, one.counterparty, categories, method, one.description)
 
 
 def _doubt(one: One, item: Item, known: Known, taken: set[int]) -> Answer | str:

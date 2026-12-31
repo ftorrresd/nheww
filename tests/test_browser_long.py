@@ -97,7 +97,7 @@ async def long(casa, bruno):
     for name in (CATEGORY, WORD):
         casa.store.add_category(name)
     casa.pass_time(days=3)
-    fixo(casa, Given("Condomínio e taxa extra do apartamento", SHOP, CATEGORY, 5, 123456789, True))
+    fixo(casa, Given("Condomínio e taxa extra do apartamento", SHOP, (CATEGORY,), 5, 123456789, True))
     casa.pass_time(days=1)
     await casa.tick()
     casa.pass_time(days=13)

@@ -48,7 +48,7 @@ async def two(december):
     for day, amount, kind, party, person in ((5, "500", "expense", "Bruno", 1), (12, "90", "expense", "Bruno", 1), (12, "90", "income", "Ana", 2)):
         await december.store.insert_transaction(
             kind=kind, amount=amount, currency="BRL", occurred_on=date(2026, 11, day), hour=None, description="Pix pro Bruno" if person == 1 else "Pix da Ana",
-            counterparty=party, method="pix", user_id=person, created_by=person, category_id=outros if kind == "expense" else None,
+            counterparty=party, method="pix", user_id=person, created_by=person, category_ids=[outros] if kind == "expense" else [],
         )  # fmt: skip
     return december
 

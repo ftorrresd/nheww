@@ -282,7 +282,7 @@ async def test_a_question_after_a_lookup_that_found_something_does_not_end_the_r
     category, _, _ = await store.resolve_category("Moradia", None)
     await store.insert_transaction(
         kind="expense", amount=Decimal("230"), currency="BRL", occurred_at=dt.datetime(2026, 11, 5, 9, 0, tzinfo=store.tz),
-        description="Conta de luz", method="pix", category_id=category, counterparty="Amazonas Energia",
+        description="Conta de luz", method="pix", category_ids=[category], counterparty="Amazonas Energia",
     )
     assert (await call(toolbox, "query_ledger", sql="SELECT sum(amount) FROM ledger"))["rows"] == [[230.0]]
     await call(toolbox, "ask_question", question="De qual mês?")
@@ -347,7 +347,7 @@ async def test_a_question_next_to_a_receipt_does_not_end_the_run(toolbox, store)
     category, _, _ = await store.resolve_category("Saúde", None)
     entry = await store.insert_transaction(
         kind="expense", amount=Decimal("100"), currency="BRL", occurred_at=toolbox.run.written_at,
-        description="Farmácia", method="pix", category_id=category, counterparty="Drogasil", attachment_id=receipt,
+        description="Farmácia", method="pix", category_ids=[category], counterparty="Drogasil", attachment_id=receipt,
     )
     assert (await call(toolbox, "send_receipt", transaction_id=entry["id"]))["ok"] is True
     await call(toolbox, "ask_question", question="Quer o comprovante de mais algum lançamento?")

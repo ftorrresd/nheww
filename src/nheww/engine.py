@@ -230,8 +230,8 @@ def _only_a_remark(text: str, entries: Iterable[Mapping[str, Any]]) -> str:
         parties.append(html.escape(entry["counterparty"]))
         told += [rf"#\s?{entry['id']}\b", rf"\blançamento {entry['id']}\b"]
         told.append(re.escape(fmt_money(entry["amount"], entry["currency"])) + r"(?!\d)")
-        if entry["category"]:
-            told.append(rf"\b(?:em|categoria)\s+{re.escape(html.escape(entry['category']))}\b")
+        for category in entry["categories"]:
+            told.append(rf"\b(?:em|categoria)\s+{re.escape(html.escape(category))}\b")
         if method := METHOD_NAMES.get(entry["method"]):
             told.append(
                 rf"\b(?:no|na|em|por|pelo|pela|via|com)\s+(?:cartão de\s+)?{re.escape(method)}\b"

@@ -16,7 +16,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import confirming, fixos, previstos
+from .. import confirming, filing, fixos, previstos
 from ..previstos import month_of
 from ..store import Store, TooLate
 from ..text import fmt_cents, normalize, parse_amount
@@ -62,7 +62,7 @@ def routes(store: Store) -> list[Route]:
                     kind=one.kind,
                     name=now.name,
                     counterparty=now.counterparty,
-                    category=now.category,
+                    category=filing.said(now.categories),
                     day=now.day,
                     amount=fmt_cents(now.cents),
                     varies=now.varies,
@@ -170,7 +170,12 @@ def _id(request: Request) -> int:
 def _given(sent: FixoGiven) -> fixos.Given:
     cents = int(parse_amount(sent.amount) * 100)
     return fixos.Given(
-        sent.name, sent.counterparty, sent.category or None, sent.day, cents, sent.varies
+        sent.name,
+        sent.counterparty,
+        (sent.category,) if sent.category else (),
+        sent.day,
+        cents,
+        sent.varies,
     )
 
 

@@ -28,7 +28,7 @@ from datetime import datetime
 from operator import itemgetter
 from typing import Any, Literal, NamedTuple
 
-from . import metas, previstos
+from . import filing, metas, previstos
 from .store import Store
 from .text import amount_shown, fmt_cents, in_one_line, parcelas_shown
 
@@ -485,7 +485,7 @@ class Search:
                    q.text AS question, q.options, q.status, q.answer, q.pending_id AS asked_about,
                    t.kind AS entry_kind, t.amount_cents, t.currency, t.description,
                    t.purchase_id, t.attachment_id, t.status AS entry_status,
-                   k.name AS counterparty, c.name AS category, a.name AS conta, b.name AS to_conta, v.fixo_id, v.month,
+                   k.name AS counterparty, {filing.names()}, a.name AS conta, b.name AS to_conta, v.fixo_id, v.month,
                    s.id AS saving_id, s.told_in,
                    CASE WHEN m.done = 'registrado' OR p.id IS NOT NULL THEN (
                        SELECT id FROM messages WHERE thread_id = m.thread_id
@@ -499,7 +499,6 @@ class Search:
                 ELSE (SELECT max(id) FROM questions WHERE pending_id = p.id) END
             LEFT JOIN transactions t ON t.id = m.transaction_id
             LEFT JOIN counterparties k ON k.id = t.counterparty_id
-            LEFT JOIN categories c ON c.id = t.category_id
             LEFT JOIN contas a ON a.id = t.conta_id
             LEFT JOIN contas b ON b.id = t.to_conta_id
             LEFT JOIN previstos v ON v.message_id = m.id
@@ -526,7 +525,7 @@ class Search:
             texts += _answers(row)
         if row["fixo_id"] is not None and entry is None:
             one = previstos.one(self._db, row["fixo_id"], row["month"])
-            texts += [one.counterparty, one.category or ""]
+            texts += [one.counterparty, *one.categories]
         text = " · ".join(filter(None, texts))
         if not (text or files or entry):
             return None
@@ -549,13 +548,14 @@ class Search:
             )
         if row["pending_id"] is not None and row["pending_status"] != "recorded":
             draft, waits = row["draft"], row["pending_status"] == "open"
-            title = draft.get("counterparty") or draft.get("description") or draft.get("category")
+            filed = draft.get("categories") or ()
+            title = draft.get("counterparty") or draft.get("description") or filing.said(filed)
             return _Shown(
                 key=("pending", row["pending_id"]),
                 title=title or "Lançamento",
                 amount=amount_shown(draft) if draft.get("amount") is not None else "",
                 said=[
-                    _together(draft.get("description"), draft.get("category")),
+                    _together(draft.get("description"), filed),
                     _between(draft.get("kind"), draft.get("account"), draft.get("to_account")),
                     *([in_one_line(row["question"] or ""), *_answers(row)] if waits else []),
                 ],
@@ -585,7 +585,7 @@ class Search:
             title=row["counterparty"],
             amount=amount_shown(amount),
             said=[
-                _together(row["description"], row["category"]),
+                _together(row["description"], row["categories"]),
                 parcelas or "",
                 _between(row["entry_kind"], row["conta"], row["to_conta"]),
             ],
@@ -616,8 +616,8 @@ class Search:
         return found
 
 
-def _together(description: str | None, category: str | None) -> str:
-    return ", ".join(filter(None, (description, category)))
+def _together(description: str | None, categories: Iterable[str]) -> str:
+    return ", ".join(filter(None, (description, *categories)))
 
 
 def _between(kind: str | None, conta: str | None, to: str | None) -> str:

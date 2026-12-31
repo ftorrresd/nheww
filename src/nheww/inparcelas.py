@@ -30,7 +30,7 @@ from functools import cached_property
 from statistics import median_low
 from typing import Any, Literal
 
-from . import bankwords, cardwords, faturas
+from . import bankwords, cardwords, faturas, filing
 from .cartoes import Cartao, Cartoes
 from .comparing import AROUND, SLOWEST, Entered, Told, like, near
 from .conferencias import NOT_COME, Seen, Waiting, cartao_of
@@ -121,7 +121,7 @@ class Purchase:
     rows: tuple[Row, ...]
     party: str
     description: str
-    category: str | None
+    categories: tuple[str, ...]
     method: str
     person: str | None
     cartao: int | None
@@ -216,9 +216,9 @@ class InParcelas:
         """Those that may be on this cartão."""
         rows: dict[int, list[Any]] = defaultdict(list)
         for row in self._db.rows(
-            "SELECT t.*, q.parcelas, q.month, q.day_of_month, q.former, p.name AS party, c.name AS category, u.name AS person FROM transactions t"
+            f"SELECT t.*, q.parcelas, q.month, q.day_of_month, q.former, p.name AS party, {filing.names()}, u.name AS person FROM transactions t"
             " JOIN purchases q ON q.id = t.purchase_id JOIN counterparties p ON p.id = t.counterparty_id"
-            " LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN users u ON u.id = t.user_id"
+            " LEFT JOIN users u ON u.id = t.user_id"
             " WHERE q.parcelas > 1 AND (?2 IS NULL OR q.parcelas = ?2) AND t.kind = 'expense' AND t.currency = 'BRL'"
             " AND (t.cartao_id = ?1 OR (t.cartao_id IS NULL AND t.method IN ('credit_card', 'unknown'))) ORDER BY q.id, t.parcela, t.id",
             cartao.id,
@@ -249,7 +249,7 @@ class InParcelas:
                     ),  # fmt: skip
                     party=said["party"],
                     description=said["description"],
-                    category=said["category"],
+                    categories=tuple(said["categories"]),
                     method=said["method"],
                     person=said["person"],
                     cartao=said["cartao_id"],
@@ -275,8 +275,8 @@ class InParcelas:
         return [
             _Plain(row["id"], row["amount_cents"], row["occurred_on"], row["party"], row)
             for row in self._db.rows(
-                "SELECT t.*, p.name AS party, c.name AS category, u.name AS person FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
-                " LEFT JOIN purchases q ON q.id = t.purchase_id LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN users u ON u.id = t.user_id"
+                f"SELECT t.*, p.name AS party, {filing.names()}, u.name AS person FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
+                " LEFT JOIN purchases q ON q.id = t.purchase_id LEFT JOIN users u ON u.id = t.user_id"
                 " WHERE t.status = 'confirmed' AND t.kind = 'expense' AND t.currency = 'BRL' AND COALESCE(q.parcelas, 1) = 1"
                 " AND t.method IN ('credit_card', 'unknown') AND (t.cartao_id IS NULL OR t.cartao_id = ?1)"
                 " AND (t.occurred_on BETWEEN ?2 AND ?3 OR t.occurred_on BETWEEN ?4 AND ?5)"
@@ -384,27 +384,27 @@ class InParcelas:
                 if fit.how == "parcela"
                 else f"told as a purchase in {its.count} installments"
             )
-            facts = (its.party, its.description, its.category, its.method, its.person)
+            facts = (its.party, its.description, its.categories, its.method, its.person)
             party = 0
         else:
             row = self._db.row(
-                "SELECT t.*, p.name AS party, c.name AS category, u.name AS person FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
-                " LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN users u ON u.id = t.user_id WHERE t.id = ?1",
+                f"SELECT t.*, p.name AS party, {filing.names()}, u.name AS person FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
+                " LEFT JOIN users u ON u.id = t.user_id WHERE t.id = ?1",
                 fit.entry,
             )
             assert row is not None  # noqa: S101 - it was read just now
             told_as = f"told without installments, {row['amount_cents'] / 100:.2f}"
             told_as += " in all" if fit.how == "whole" else ""
-            facts = (row["party"], row["description"], row["category"], row["method"], row["person"])  # fmt: skip
+            facts = (row["party"], row["description"], tuple(row["categories"]), row["method"], row["person"])  # fmt: skip
             party = row["counterparty_id"]
         party = party or self._db.value("SELECT counterparty_id FROM transactions WHERE id = ?1", fit.entry)  # fmt: skip
-        counterparty, description, category, method, person = facts
+        counterparty, description, categories, method, person = facts
         return Candidate(
             told=Told(fit.entry, fit.day, -fit.cents, frozenset({one.conta}), party, told_as),
             kind="expense",
             counterparty=counterparty,
             description=description,
-            category=category,
+            categories=categories,
             method=method,
             person=person,
             revision=revision,

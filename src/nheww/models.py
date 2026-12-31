@@ -114,7 +114,7 @@ class OutQuestion:
     options: list[str]
     transaction_id: int | None
     # What is known so far of an entry that cannot be recorded until this question is answered
-    # (kind, amount, counterparty, category, method, currency: whichever are known). It becomes a
+    # (kind, amount, counterparty, categories, method, currency: whichever are known). It becomes a
     # pending entry, whose line shows it with the question.
     entry: dict[str, Any] | None = None
     # The question is about this pending entry, which was there before; `entry` corrects it.

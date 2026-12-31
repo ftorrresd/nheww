@@ -229,8 +229,8 @@ async def test_a_counterparty_named_in_the_earlier_question_is_listed_for_the_fo
     # 41 busier counterparties, and one used once: beyond the 40 the context lists by default.
     for i in range(41):
         for _ in range(2):
-            await store.insert_transaction(kind="expense", amount=Decimal("10"), currency="BRL", occurred_at=dt.datetime.now(store.tz), description="x", method="pix", category_id=category, counterparty=f"Loja {i}")
-    await store.insert_transaction(kind="expense", amount=Decimal("80"), currency="BRL", occurred_at=dt.datetime.now(store.tz), description="Cinema", method="pix", category_id=category, counterparty="Cinépolis")
+            await store.insert_transaction(kind="expense", amount=Decimal("10"), currency="BRL", occurred_at=dt.datetime.now(store.tz), description="x", method="pix", category_ids=[category], counterparty=f"Loja {i}")
+    await store.insert_transaction(kind="expense", amount=Decimal("80"), currency="BRL", occurred_at=dt.datetime.now(store.tz), description="Cinema", method="pix", category_ids=[category], counterparty="Cinépolis")
 
     await asked_and_answered(engine, llm, question="quanto gastei no cinépolis este ano?", answer="R$ 80,00, Ana.")
     llm.queue(say("Em 2025, nada."))

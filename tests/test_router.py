@@ -49,7 +49,7 @@ async def lunch(store, user) -> int:
     now = datetime.now(UTC)
     entry = await store.insert_transaction(
         kind="expense", amount=45, currency="BRL", occurred_at=now, description="Almoço", counterparty="Sabor Mineiro",
-        method="pix", user_id=user.id, category_id=category, installments=None, notes=None, created_by=user.id,
+        method="pix", user_id=user.id, category_ids=[category], installments=None, notes=None, created_by=user.id,
     )
     return entry["id"]
 

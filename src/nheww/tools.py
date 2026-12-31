@@ -29,7 +29,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, WithJsonSchema
 
-from . import keeping, metas, previstos
+from . import filing, keeping, metas, previstos
 from .ahead import Ahead, InMonth, Outlook
 from .cartoes import Cartao, Cartoes, Fatura
 from .config import Settings
@@ -958,7 +958,7 @@ MONTHS_OVER = (
     "whether to go on. If they agree, call again with months_over=true."
 )
 # What a correction can change that moves a figure of a month.
-_IN_FIGURES = {"kind", "amount", "each", "category", "method", "user_id", "installments"}
+_IN_FIGURES = {"kind", "amount", "each", "categories", "method", "user_id", "installments"}
 
 
 def _foreign_amounts(text: str) -> set[Decimal]:
@@ -1099,9 +1099,21 @@ def describe_entry(tx: dict) -> str:
         parts.append(METHOD_NAMES[tx["method"]])
     if parcelas := parcelas_shown(tx):
         parts.append(parcelas)
-    if tx["category"]:
-        parts.append(tx["category"])
+    parts += tx["categories"]
     return f"{what} — {', '.join(parts)}"
+
+
+def _shown(tx: Mapping[str, Any]) -> dict[str, Any]:
+    """An entry as the model gets it, with its categories in one text."""
+    named = {"categories": ("category", filing.said(tx["categories"]))}
+    return dict(named.get(name, (name, value)) for name, value in tx.items())
+
+
+def _kept(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """What the model tells of an entry, as a pending one keeps it. Without a category it has nothing of
+    them, so that those that are known already stay."""
+    rest = {name: value for name, value in entry.items() if name != "category"}
+    return rest | ({"categories": [entry["category"]]} if entry.get("category") else {})
 
 
 def _candidate(one: Previsto) -> dict[str, Any]:
@@ -1561,7 +1573,7 @@ class Toolbox:
             entry = await self.store.as_recorded(pending["transaction_id"])
             self.run.before = [one for one in self.run.before if one["id"] != entry["id"]]
             self._log_change("registrado", entry)
-            return {"ok": True, "transaction": entry, "status": "You had already recorded this one, before you were interrupted.", "your_reply": self._reply_to_recorded()}  # fmt: skip
+            return {"ok": True, "transaction": _shown(entry), "status": "You had already recorded this one, before you were interrupted.", "your_reply": self._reply_to_recorded()}  # fmt: skip
         draft = pending["draft"] if pending else {}
         if a.installments in (None, draft.get("installments")):
             for name in _SAID_OF_PARCELAS:
@@ -1594,13 +1606,13 @@ class Toolbox:
         method = a.method
         if card and method == "unknown" and a.kind in IN_CATEGORIES:
             method = "credit_card"
-        chosen = a.category or draft.get("category")
-        if chosen is None and a.kind in IN_CATEGORIES:
+        chosen = [a.category] if a.category else draft.get("categories") or []
+        if not chosen and a.kind in IN_CATEGORIES:
             raise StoreError(
                 f"Nothing was saved: this {a.kind} needs its category. {self._known()} If you cannot "
                 "tell which it is, ask."
             )
-        chosen = self._category(chosen) if chosen else None
+        chosen = [self._category(one) for one in chosen]
         await self._as_the_line_prints(a)
         self._as_of_the_purchase(a, said)
         known_of = await self._happened(a, pending, receipt)
@@ -1642,7 +1654,7 @@ class Toolbox:
                 self._log_change("registrado", entry)
                 return {
                     "ok": True,
-                    "transaction": entry,
+                    "transaction": _shown(entry),
                     "status": "You had already recorded this one, before you were interrupted.",
                     "your_reply": self._reply_to_recorded(),
                 }
@@ -1672,21 +1684,21 @@ class Toolbox:
                         "currency": self.settings.currency,
                     }
                     held["person"] = person.name
+                    held = _kept(held)
                     for one in candidates:
                         self.run.refused[one["id"]] = held, pending["id"] if pending else None
                     return {
                         "ok": False,
                         "status": "possible_duplicate",
-                        "candidates": candidates,
+                        "candidates": [_shown(one) for one in candidates],
                         "hint": self._hint_of_repeated(a),
                     }
-            category_id, category, created = (
-                await self.store.resolve_category(chosen, a.category_description)
-                if chosen
-                else (None, None, False)
-            )
-            if created:
-                self._new_category(category)
+            filed = [
+                await self.store.resolve_category(one, a.category_description) for one in chosen
+            ]
+            created = [name for _, name, new in filed if new]
+            for name in created:
+                self._new_category(name)
             with self.store.db.transaction():
                 tx = await self.store.insert_transaction(
                     kind=a.kind,
@@ -1701,7 +1713,7 @@ class Toolbox:
                     **card,
                     **contas,
                     user_id=person.id,
-                    category_id=category_id,
+                    category_ids=[number for number, _, _ in filed],
                     notes=a.notes or draft.get("notes"),
                     thread_id=self.run.thread_id,
                     attachment_id=receipt,
@@ -1713,13 +1725,14 @@ class Toolbox:
                 )
                 if settles is not None:
                     settle(self.store, settles, tx["id"], self.run.user.id)
+        category = filing.said(tx["categories"])
         if self.run.document is not None:
             # Hundreds of these may follow one another: the answer is as short as it can be.
             return {"ok": True, "entry": tx["id"], "category": category}
         self._log_change("registrado", tx)
         return {
             "ok": True,
-            "transaction": tx,
+            "transaction": _shown(tx),
             "category": category,
             **self._which_card(tx, card),
             **self._which_account(tx, doubts),
@@ -1759,7 +1772,7 @@ class Toolbox:
         self,
         a: RecordTransaction,
         amount: Decimal,
-        category: str | None,
+        categories: Sequence[str],
         day: dt.date,
         divided: Plan | None,
     ) -> Match:
@@ -1772,7 +1785,7 @@ class Toolbox:
             kind=a.kind,
             cents=int(amount * 100),
             counterparty=a.counterparty,
-            category=category,
+            categories=categories,
             description=a.description,
             day=day,
         )
@@ -1829,7 +1842,7 @@ class Toolbox:
             elif key == "receipt":
                 changes["attachment_id"] = await self._receipt(value)
             elif key == "category":
-                changes[key] = self._category(value)
+                changes["categories"] = [self._category(value)]
                 created = self.store.find_category(value) is None
             elif key == "card":
                 changes |= self._card(value)
@@ -1860,7 +1873,7 @@ class Toolbox:
                     "cards. If it was by credit card, pass method credit_card too."
                 )
             changes["method"] = "credit_card"
-        if a.kind in IN_CATEGORIES and "category" not in changes and entry["category"] is None:
+        if a.kind in IN_CATEGORIES and "categories" not in changes and not entry["categories"]:
             raise StoreError(f"This {a.kind} needs its category: give it too. {self._known()}")
         if several and whole is None:
             raise StoreError(WHICH_PARCELAS)
@@ -1885,13 +1898,13 @@ class Toolbox:
         )
         assert tx is not None  # noqa: S101 - it was there just before
         if created:
-            self._new_category(tx["category"])
+            self._new_category(tx["categories"][0])
         self._log_change("atualizado", tx)
         asks = self._which_card(tx, {"said": True} if "cartao_id" in changes else {})
         # Of one that was by credit card already it was asked, or is in the Painel.
         if entry["method"] == "credit_card":
             asks = {}
-        return {"ok": True, "transaction": tx, **asks, "your_reply": CORRECTED}
+        return {"ok": True, "transaction": _shown(tx), **asks, "your_reply": CORRECTED}
 
     async def _restore_transaction(self, a: RestoreTransaction) -> dict:
         tx = await self.store.restore_transaction(
@@ -1900,7 +1913,7 @@ class Toolbox:
         if tx is None:
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
         self._log_change("restaurado", tx)
-        return {"ok": True, "transaction": tx, "your_reply": RESTORED}
+        return {"ok": True, "transaction": _shown(tx), "your_reply": RESTORED}
 
     async def _offer_exclusion(self, a: OfferExclusion) -> dict:
         tx = await self.store.get_transaction(a.transaction_id)
@@ -1935,7 +1948,7 @@ class Toolbox:
             text=a.text,
             date_from=a.date_from,
             date_to=a.date_to,
-            category=a.category,
+            categories=[a.category] if a.category else (),
             user_id=person.id if person else None,
             kind=a.kind,
             method=a.method,
@@ -1944,7 +1957,7 @@ class Toolbox:
             today=self.run.written_at.date(),
         )
         self.run.found = self.run.found or bool(rows)
-        found = {"ok": True, "count": len(rows), "transactions": rows}
+        found = {"ok": True, "count": len(rows), "transactions": [_shown(row) for row in rows]}
         if any(row["status"] == "void" for row in rows):
             found["note"] = (
                 "The ones with status void are deleted. When they want one corrected, call only "
@@ -1959,7 +1972,7 @@ class Toolbox:
             category = self.store.find_category(a.category)
             if category is None:
                 raise StoreError(f"There is no category {a.category!r}. {self._known()}")
-            only["category"] = category["id"]
+            only["categories"] = [category["id"]]
         if a.person:
             only["person"] = self._person(a.person).id
         if a.method:
@@ -2032,7 +2045,7 @@ class Toolbox:
                     ),
                 }
                 for one in kept.cotas
-                if "category" not in only or only["category"] in one.terms.categories
+                if set(only.get("categories", ())) <= set(one.terms.categories)
             ]
             self.run.found = self.run.found or bool(told["cotas"])
         if state == "running":
@@ -2217,7 +2230,7 @@ class Toolbox:
         if pending is not None:
             entry = (await self._pending(pending))["draft"] | {k: v for k, v in entry.items() if v}
         known = (entry.get(name) for name in ("amount", "counterparty"))
-        return entry.get("kind") == "expense" and all(known) and not entry.get("category")
+        return entry.get("kind") == "expense" and all(known) and not entry.get("categories")
 
     async def _held_up(self, a: AskQuestion) -> tuple[dict[str, Any] | None, int | None]:
         """What is known of the entry a question holds up, and its number if it is pending already.
@@ -2254,10 +2267,10 @@ class Toolbox:
         known = await self._happened(a.entry, pending)
         so_far |= await self._dated(a.entry, known, pending, divided)
         if pending:
-            return so_far, pending["id"]
+            return _kept(so_far), pending["id"]
         # With nothing said about when, an entry gets the day its message was sent.
         so_far["date"] = so_far["date"] or self.run.written_at.date()
-        return so_far | {"currency": self.settings.currency}, None
+        return _kept(so_far) | {"currency": self.settings.currency}, None
 
     async def _dated(
         self,
@@ -2425,14 +2438,14 @@ class Toolbox:
                 month=begins,
                 name=said["name"],
                 counterparty=said["counterparty"],
-                category=None,
-                category_id=None,
+                categories=(),
+                category_ids=(),
                 day=said["day"],
                 cents=said["cents"],
                 varies=bool(a.varies),
             )
             said = {name: getattr(terms, name) for name in ("name", "counterparty", "day", "cents", "varies")}  # fmt: skip
-            said |= {"kind": kind, "category": None}
+            said |= {"kind": kind, "categories": []}
         else:
             fixo = next((one for one in all_of_them if one.id == a.fixo), None)
             if fixo is None or (fixo.last is not None and fixo.last < month):
@@ -2458,8 +2471,8 @@ class Toolbox:
             if self.store.find_category(name) is None:
                 self.store.add_category(name)
                 self._new_category(name)
-            said["category"] = name
-            terms = replace(terms, category=name)
+            said["categories"] = [name]
+            terms = replace(terms, categories=(name,))
         offer = OutFixo(
             a.what,
             begins,

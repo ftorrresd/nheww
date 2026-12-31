@@ -37,7 +37,7 @@ async def planned(casa, bruno):
     fixo(casa, SALARY, "income")
     fixo(casa, RENT)
     fixo(casa, POWER)
-    fixo(casa, Given("Academia", "Academia Corpo Ativo", "Saúde", 12, 9000, False), month="2027-03")
+    fixo(casa, Given("Academia", "Academia Corpo Ativo", ("Saúde",), 12, 9000, False), month="2027-03")
     await entry(casa, "460.50")
     await entry(casa, "300", shop="Loja Casa Nova", category="Casa", method="credit_card")
     await entry(casa, "300", "2027-01-01", shop="Loja Casa Nova", category="Casa", method="credit_card")

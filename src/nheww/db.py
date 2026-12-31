@@ -26,7 +26,8 @@ Types. SQLite stores text, numbers and blobs; this module teaches the sqlite3 dr
     them as text compares the moments; a column declared TIMESTAMP is read back as an aware
     datetime in UTC;
   - a date is written as 'YYYY-MM-DD'; a column declared DATE is read back as a date;
-  - a dict or a list is written as JSON text; a column declared JSON is read back parsed.
+  - a dict or a list is written as JSON text; a column declared JSON is read back parsed, and so is one that a
+    query works out and calls "name [JSON]".
 Times that belong to the household's wall clock (when an entry happened, when it was reported)
 are not datetimes here: the store writes them as local text itself.
 """
@@ -242,7 +243,7 @@ class Database:
         conn = sqlite3.connect(
             self.path,
             isolation_level=None,  # no hidden transactions: transaction() is the only kind
-            detect_types=sqlite3.PARSE_DECLTYPES,
+            detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES,
             check_same_thread=True,  # the event loop's thread only; threads open their own
             timeout=BUSY_TIMEOUT_MS / 1000,
         )
@@ -396,6 +397,9 @@ class Database:
             ("transactions", "INSERT"),
             ("transactions", "UPDATE"),
             ("transactions", "DELETE"),
+            ("transaction_categories", "INSERT"),
+            ("transaction_categories", "UPDATE"),
+            ("transaction_categories", "DELETE"),
             ("categories", "INSERT"),  # and the list of them
             ("categories", "UPDATE"),
             ("categories", "DELETE"),
@@ -421,6 +425,9 @@ class Database:
             ("fixo_terms", "INSERT"),
             ("fixo_terms", "UPDATE"),
             ("fixo_terms", "DELETE"),
+            ("fixo_categories", "INSERT"),
+            ("fixo_categories", "UPDATE"),
+            ("fixo_categories", "DELETE"),
             ("previstos", "INSERT"),
             ("previstos", "UPDATE"),
             ("conferencias", "INSERT"),  # and how far a conferência is

@@ -94,7 +94,7 @@ async def ledger(casa, phone) -> dict:
             {name: row[name] for name in row.keys() if name not in ("updated_at", "former", "shown")}  # noqa: SIM118 - a Row
             for row in casa.db.rows(f"SELECT * FROM {table}")
         ]
-        for table in ("transactions", "purchases", "previstos", "counterparties")
+        for table in ("transactions", "transaction_categories", "purchases", "previstos", "counterparties")
     }
     by_conta = casa.db.rows("SELECT left_account, reached_account, kind, sum(amount) AS all_of_it FROM ledger GROUP BY 1, 2, 3 ORDER BY 1, 2, 3")
     painel = [
@@ -164,7 +164,7 @@ async def test_one_parcela_and_its_purchase(casa, ana):
     await conta(ana)
     known = {"kind": "expense", "description": "Curso", "counterparty": "Escola Lua", "method": "boleto", "currency": "BRL", "user_id": 1, "created_by": 1}
     category = casa.store.find_category("Restaurantes")["id"]
-    first = (await casa.store.insert_transaction(**known, amount="300", occurred_on=date(2026, 11, 5), installments=3, category_id=category))["id"]
+    first = (await casa.store.insert_transaction(**known, amount="300", occurred_on=date(2026, 11, 5), installments=3, category_ids=[category]))["id"]
     before = await ledger(casa, ana)
     casa.llm.settles = [says(ESCOLA_LUA=lambda m: is_entry(m, first))]
     seen = await begin(casa, ana, await give(casa, ana, ("05", "-101.50", "Pagamento de boleto - ESCOLA LUA", "b1")))
@@ -177,7 +177,7 @@ async def test_parcelas_that_were_added_together_go_or_stay_together(casa, ana):
     """No extrato of a conta adds a purchase in parcelas yet, but the form can."""
     seen = await asked(casa, ana, pix("05"))
     before = await ledger(casa, ana)
-    made = await casa.store.insert_transaction(kind="expense", amount="800", currency="BRL", occurred_on=date(2026, 11, 5), installments=8, description="Geladeira", counterparty="Loja Lua", method="boleto", user_id=1, conferencia=1)
+    made = await casa.store.insert_transaction(kind="expense", amount="800", currency="BRL", occurred_on=date(2026, 11, 5), installments=8, description="Geladeira", category_ids=[casa.store.find_category("Casa")["id"]], counterparty="Loja Lua", method="boleto", user_id=1, conferencia=1)
     seen = await page(ana, seen_as(seen))
     assert told_of(seen) == NOTHING | {"out": 1}  # one purchase
     await change(casa, ana, made["id"] + 3, description="Geladeira nova")
@@ -592,14 +592,14 @@ async def test_a_categoria_that_was_merged_or_is_gone_since(casa, ana):
     lunch = await tell(casa)
     other = await tell(casa, party="Loja Lua", category="Mercado")
     for number in (lunch, other):
-        await casa.store.update_transaction(number, {"kind": "transfer", "category_id": None}, conferencia=await opened(casa, ana))
+        await casa.store.update_transaction(number, {"kind": "transfer", "categories": []}, conferencia=await opened(casa, ana))
     restaurantes, mercado, casa_ = (casa.store.find_category(name)["id"] for name in ("Restaurantes", "Mercado", "Casa"))
     device = Device(1, await casa.store.person(1), "Chrome no Android", casa.now, casa.now)
     categories.merge(casa.store, restaurantes, casa_, device, 0)
     categories.remove(casa.store, mercado, device)
     await undo(ana, await item(ana))
-    rows = [(row["kind"], row["category_id"]) for row in casa.db.rows("SELECT * FROM transactions ORDER BY id")]
-    assert rows == [("expense", casa_), ("expense", None)]
+    rows = [(entry["kind"], entry["categories"]) for entry in reversed(casa.store.entries([lunch, other]))]
+    assert rows == [("expense", ["Casa"]), ("expense", [])]
 
 
 async def opened(casa, phone) -> int:
@@ -610,7 +610,7 @@ async def opened(casa, phone) -> int:
 
 
 async def test_a_parcela_that_is_erased_leaves_nothing_in_what_was_kept(casa, ana):
-    made = await casa.store.insert_transaction(kind="expense", amount="300", currency="BRL", occurred_on=date(2026, 11, 5), installments=3, description="Curso", counterparty="Escola Lua", method="boleto", user_id=1)
+    made = await casa.store.insert_transaction(kind="expense", amount="300", currency="BRL", occurred_on=date(2026, 11, 5), installments=3, description="Curso", category_ids=[casa.store.find_category("Casa")["id"]], counterparty="Escola Lua", method="boleto", user_id=1)
     await casa.store.update_transaction(made["id"], {"notes": "zebra"}, whole=True, conferencia=await opened(casa, ana))
     await casa.store.update_transaction(made["id"], {"notes": None}, whole=True, by=1)
     touched = "SELECT touched FROM entry_changes WHERE touched IS NOT NULL"

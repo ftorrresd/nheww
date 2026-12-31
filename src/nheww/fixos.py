@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from . import previstos
+from . import filing, previstos
 from .confirming import NEAR, reword, settle
 from .models import Device
 from .previstos import Fixo, Terms, fixo_said, month_of, month_said, offer_said
@@ -42,14 +42,14 @@ class NameTaken(Exception):
 
 
 class NoSuchCategory(Exception):
-    """It is not on the list, and an expense needs one."""
+    """One is not on the list, or there is none, and an expense needs one."""
 
 
 @dataclass(frozen=True)
 class Given:
     name: str
     counterparty: str
-    category: str | None
+    categories: tuple[str, ...]
     day: int
     cents: int
     varies: bool
@@ -83,23 +83,23 @@ def _write(
         for terms in (other.in_month(month), *(one for one in other.terms if one.month > month)):
             if normalize(terms.name) == normalize(given.name):
                 raise NameTaken(terms.name)
-    category = store.find_category(given.category) if given.category else None
-    if category is None and (given.category or kind == "expense"):
+    categories = [store.find_category(one) for one in given.categories]
+    if None in categories or (kind in filing.IN_CATEGORIES and not categories):
         raise NoSuchCategory
     db.run("DELETE FROM fixo_terms WHERE fixo_id = ?1 AND month >= ?2", number, month)
     db.run(
-        "INSERT INTO fixo_terms (fixo_id, month, name, counterparty_id, category_id, day,"
-        " amount_cents, varies, said_in) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO fixo_terms (fixo_id, month, name, counterparty_id, day, amount_cents, varies,"
+        " said_in) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         number,
         month,
         " ".join(given.name.split()),
         store.counterparty(given.counterparty),
-        category["id"] if category else None,
         given.day,
         said[0] if said else given.cents,
         int(given.varies),
         said[1] if said and said[1] != month else None,
     )
+    filing.file_terms(db, number, month, [one["id"] for one in categories if one])
 
 
 def _done(store: Store, number: int, device: Device, what: str, month: str) -> None:
@@ -136,19 +136,19 @@ def _find_paid(store: Store, number: int, month: str, person: int) -> None:
     one = previstos.one(store.db, number, month)
     assert one is not None  # noqa: S101 - it was created just before
     found = store.db.rows(
-        "SELECT t.id, t.created_by FROM transactions t JOIN counterparties p"
+        f"SELECT t.id, t.created_by, {filing.ids()} FROM transactions t JOIN counterparties p"
         " ON p.id = t.counterparty_id WHERE t.status = 'confirmed' AND t.kind = ?1 AND p.slug = ?2"
-        " AND t.category_id IS ?3 AND (?4 OR t.amount_cents = ?5) AND t.purchase_id IS NULL"
-        " AND t.occurred_on BETWEEN ?6 AND ?7"
+        " AND (?3 OR t.amount_cents = ?4) AND t.purchase_id IS NULL"
+        " AND t.occurred_on BETWEEN ?5 AND ?6"
         " AND NOT EXISTS (SELECT 1 FROM previstos v WHERE v.transaction_id = t.id)",
         one.kind,
         normalize(one.counterparty),
-        one.category_id,
         one.estimate,
         one.cents,
         one.day - NEAR,
         one.day + NEAR,
     )
+    found = [row for row in found if filing.same(row["category_ids"], one.category_ids)]
     if len(found) == 1:
         settle(store, one, found[0]["id"], found[0]["created_by"] or person)
 
@@ -193,26 +193,26 @@ def _wanted(store: Store, row: Mapping[str, Any]) -> tuple[str, Terms | None, st
     month = max(row["month"], _this_month(store))
     said = row["terms"] or {}
     if row["what"] == "create":
-        category = store.find_category(said["category"]) if said["category"] else None
-        return (
-            said["kind"],
-            _terms(said | {"category": category and category["name"]}, month),
-            month,
-        )
+        return said["kind"], _terms(said | {"categories": _still(store, said)}, month), month
     fixo = next(iter(previstos.fixos(store.db, row["fixo_id"])), None)
     if fixo is None or (fixo.last is not None and month > fixo.last):
         return "", None, month
     month = max(month, fixo.first)
     now = previstos.about(store.db, fixo, month)
-    if "category" in said and said["category"]:
-        category = store.find_category(said["category"])
-        said = said | {"category": category["name"] if category else now.category}
+    if "categories" in said:
+        said = said | {"categories": _still(store, said) or now.categories}
     return fixo.kind, replace(now, **said), month
 
 
+def _still(store: Store, said: Mapping[str, Any]) -> tuple[str, ...]:
+    """The categorias that were asked for and are on the list still, by their names of now."""
+    found = (store.find_category(one) for one in said["categories"])
+    return tuple(dict.fromkeys(one["name"] for one in found if one))
+
+
 def _terms(said: Mapping[str, Any], month: str) -> Terms:
-    names = ("name", "counterparty", "category", "day", "cents", "varies")
-    return Terms(month=month, category_id=None, **{name: said[name] for name in names})
+    names = ("name", "counterparty", "categories", "day", "cents", "varies")
+    return Terms(month=month, category_ids=(), **{name: said[name] for name in names})
 
 
 def reword_offers(store: Store, number: int) -> None:
@@ -250,7 +250,7 @@ def take_offer(store: Store, place: int, device: Device, *, accepted: bool) -> N
             _close(store, place, f"O fixo {name} {left}.")
             return
         given = Given(
-            name, terms.counterparty, terms.category, terms.day, terms.cents, terms.varies
+            name, terms.counterparty, terms.categories, terms.day, terms.cents, terms.varies
         )
         who = device.person.name
         if what == "create":

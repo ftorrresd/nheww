@@ -27,7 +27,7 @@ async def lunch(casa, person: int = 1, *, shown: bool = True, **fields) -> int:
     """A lançamento someone told nheww of, and its line in the conversa. -> its number."""
     of = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "installments": None} | fields
     category, _, _ = await casa.store.resolve_category(of.pop("category"), None)
-    entry = await casa.store.insert_transaction(**{"currency": "BRL", "occurred_at": casa.now, "user_id": person, "category_id": category, "created_by": person} | of)
+    entry = await casa.store.insert_transaction(**{"currency": "BRL", "occurred_at": casa.now, "user_id": person, "category_ids": [category], "created_by": person} | of)
     if shown:
         await StoredConversa(casa.store).show_entry(entry["id"], "registrado", person=person)
     return entry["id"]
@@ -167,7 +167,7 @@ async def test_the_kind_is_corrected_like_anything_else(casa):
 async def test_what_becomes_a_gasto_or_an_estorno_needs_a_categoria(casa):
     ana = await casa.logged_in()
     number = await lunch(casa, kind="income")
-    casa.db.run("UPDATE transactions SET category_id = NULL")
+    casa.db.run("DELETE FROM transaction_categories")
     before = await opened(ana, number)
     for kind in ("expense", "refund"):
         refused = await corrected(ana, before["entry"], kind=kind)

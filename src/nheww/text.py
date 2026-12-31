@@ -307,7 +307,7 @@ def entry_card(entry: Mapping[str, Any]) -> str:
     """The six lines of an entry.
 
     `entry` is an entry as the store gives it, or what is known so far of one that cannot be
-    recorded yet (no `id`): then any of kind, amount, counterparty, category and method may be
+    recorded yet (no `id`): then any of kind, amount, counterparty, categories and method may be
     missing, and each missing one is shown as still to be given. `date` is the day it happened.
     """
 
@@ -329,8 +329,8 @@ def entry_card(entry: Mapping[str, Any]) -> str:
         ),
         (
             CATEGORY_LABEL,
-            shown(entry.get("category"))
-            if entry.get("category") or not recorded
+            shown(", ".join(entry.get("categories") or ()))
+            if entry.get("categories") or not recorded
             else WITHOUT_CATEGORY,
         ),
         (METHOD_LABEL, shown(method) if method or not recorded else METHOD_NOT_GIVEN),

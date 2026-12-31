@@ -22,9 +22,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from math import inf
 from typing import Any, Literal, NamedTuple
 
-from . import conferencias, keeping, metas, moved, previstos
+from . import conferencias, filing, keeping, metas, moved, previstos
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
+from .filing import IN_CATEGORIES
 from .models import Activity, Atalho, Device, Inbound, User
 from .parcelas import Plan, begun, day_of, each_of, plan, split
 from .places import Place
@@ -37,18 +38,17 @@ from .text import entry_card, normalize, shortened, to_plain
 # Where a purchase is shown or changed as one thing (`whole`: Store._whole) the amount is that of all
 # its parcelas and the day the first one's; `each` is what a parcela costs, `recorded` which ones there
 # are, and `installment` is None.
-_TX_SELECT = """
+_TX_SELECT = f"""
 SELECT t.id, t.kind, t.amount_cents AS amount, t.currency, t.occurred_on AS date, t.occurred_at,
        t.description, p.name AS counterparty, t.method, k.name AS card, t.cartao_id,
        a.name AS account, t.conta_id, b.name AS to_account, t.to_conta_id, u.name AS person,
-       c.name AS category,
+       {filing.names()},
        CASE WHEN q.parcelas > 1 THEN q.parcelas END AS installments,
        CASE WHEN q.parcelas > 1 THEN t.parcela END AS installment, t.purchase_id AS purchase,
        t.notes, t.status, t.attachment_id AS receipt, t.recorded_at
 FROM transactions t
 LEFT JOIN purchases q ON q.id = t.purchase_id
 LEFT JOIN users u ON u.id = t.user_id
-LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN counterparties p ON p.id = t.counterparty_id
 LEFT JOIN cartoes k ON k.id = t.cartao_id
 LEFT JOIN contas a ON a.id = t.conta_id
@@ -60,8 +60,8 @@ OUT = frozenset(("status", "excluded_at", "excluded_in"))
 
 # Columns update_transaction may set directly. When an entry happened is changed through its
 # `day` and `time` arguments instead, which keep occurred_at and occurred_on in step, and its
-# counterparty and category through `counterparty` and `category`, names, which are looked up or
-# created.
+# counterparty and categorias through `counterparty` and `categories`, names, which are looked up or
+# created, or the latter through `category_ids`.
 _TX_COLUMNS = (
     "kind",
     "amount",
@@ -69,7 +69,7 @@ _TX_COLUMNS = (
     "description",
     "method",
     "user_id",
-    "category_id",
+    "category_ids",
     "notes",
     "attachment_id",
     "cartao_id",
@@ -80,9 +80,6 @@ _TX_COLUMNS = (
 
 
 # What a correction may change of an entry (the shape of _TX_SELECT), in the order it is told.
-# The kinds that add to the spending of a categoria, or lower it: they always have one.
-IN_CATEGORIES = ("expense", "refund")
-
 _TOLD = (
     "kind",
     "amount",
@@ -90,7 +87,7 @@ _TOLD = (
     "time",
     "description",
     "counterparty",
-    "category",
+    "categories",
     "method",
     "card",
     "account",
@@ -151,6 +148,13 @@ def _said(row: sqlite3.Row) -> dict[str, Any]:
     """All that a correction can change in a row of transactions."""
     apart = ("updated_at", "conta_filled", "to_conta_filled")
     return {name: row[name] for name in row.keys() if name not in apart}  # noqa: SIM118
+
+
+class NeedsCategory(StoreError):
+    """An expense or an estorno has a categoria at least."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__(f"Nothing was saved: this {kind} needs a category.")
 
 
 class NotDivisible(StoreError):
@@ -487,17 +491,18 @@ class Store:
             SELECT c.id, c.name, c.slug, c.description, COALESCE(t.uses, 0) AS uses,
                    COALESCE(t.excluded, 0) + (
                        SELECT count(*) FROM pending_entries p WHERE p.status = 'open'
-                       AND normalize(json_extract(p.draft, '$.category')) = c.slug
+                       AND EXISTS (SELECT 1 FROM json_each(p.draft, '$.categories') WHERE normalize(value) = c.slug)
                    ) AS others,
-                   (SELECT count(DISTINCT fixo_id) FROM fixo_terms x
+                   (SELECT count(DISTINCT fixo_id) FROM fixo_categories x
                     WHERE x.category_id = c.id) AS fixos,
                    (SELECT json_group_array(slug) FROM former_categories f
                     WHERE f.category_id = c.id) AS formerly
             FROM categories c
             LEFT JOIN (
-                SELECT t.category_id, {_USES} AS uses,
+                SELECT x.category_id, {_USES} AS uses,
                        count(DISTINCT COALESCE(-t.purchase_id, t.id)) - {_USES} AS excluded
-                FROM transactions t GROUP BY t.category_id
+                FROM transactions t JOIN transaction_categories x ON x.transaction_id = t.id
+                GROUP BY x.category_id
             ) t ON t.category_id = c.id
             ORDER BY uses DESC, c.id
             """
@@ -578,7 +583,7 @@ class Store:
             if slug != was["slug"]:
                 self.lead_to(was["slug"], category_id)
             if name != was["name"]:
-                self.entries_changed("category_id = ?1", category_id)
+                self.entries_changed(filing.has("category_id = ?1", "id"), category_id)
                 self.category_now_called(was["name"], name)
                 self._word_merge_offers(category_id)
         return name
@@ -594,15 +599,19 @@ class Store:
         """What holds the name of a categoria, and not its id, says the new one: pending entries,
         the options of their questions, and the history of lançamentos."""
         same = normalize(old)
+
+        def now_called(names: Sequence[str]) -> list[str]:
+            return list(dict.fromkeys(new if normalize(one) == same else one for one in names))
+
         for row in self.db.rows(
             "SELECT id, message_id, draft FROM pending_entries"
-            " WHERE normalize(json_extract(draft, '$.category')) = ?1",
+            " WHERE EXISTS (SELECT 1 FROM json_each(draft, '$.categories') WHERE normalize(value) = ?1)",
             same,
         ):
             self.db.run(
                 "UPDATE pending_entries SET draft = ?2 WHERE id = ?1",
                 row["id"],
-                row["draft"] | {"category": new},
+                row["draft"] | {"categories": now_called(row["draft"]["categories"])},
             )
             if row["message_id"] is not None:
                 self._changed(row["message_id"])
@@ -615,15 +624,12 @@ class Store:
                 self.db.run("UPDATE questions SET options = ?2 WHERE id = ?1", row["id"], options)
                 self._question_changed(row["id"])
         for row in self.db.rows(
-            "SELECT id, fields FROM entry_changes WHERE instr(fields, ?1)", json.dumps("category")
+            "SELECT id, fields FROM entry_changes WHERE instr(fields, ?1)", json.dumps("categories")
         ):
             fields = []
             for one in row["fields"]:
-                if one["field"] == "category":
-                    names = {
-                        side: new if one[side] and normalize(one[side]) == same else one[side]
-                        for side in ("before", "after")
-                    }
+                if one["field"] == "categories":
+                    names = {side: now_called(one[side]) for side in ("before", "after")}
                     if names["before"] == names["after"]:
                         continue  # from one to the other, and now they are the same
                     one = one | names
@@ -742,35 +748,45 @@ class Store:
         The `limit` most used are listed, and besides them every one whose name appears, as
         whole words, in `mentioned_in` (what the person wrote or sent), however seldom it was
         used. Only confirmed entries count: a deleted entry is nobody's history.
-        -> [{"name", "entries", "uses": [{"kind", "category", "entries"}, ...]}, ...]
+        -> [{"name", "entries", "uses": [{"kind", "categories", "entries"}, ...]}, ...]
         """
         # Every entry has a counterparty, so this count is one pass over the confirmed entries: in the
         # order they are in, because an index leads to one at a time and takes twice as long.
         rows = self.db.rows(
-            """
-            SELECT p.id, p.name, p.slug, used.kind, c.name AS category, used.entries, used.latest
+            f"""
+            SELECT p.id, p.name, p.slug, used.kind, used.filed, used.entries, used.latest
             FROM (
-                SELECT counterparty_id, kind, category_id, max(id) AS latest,
-                       count(DISTINCT COALESCE(-purchase_id, id)) AS entries
-                FROM transactions NOT INDEXED
-                WHERE status = 'confirmed'
-                GROUP BY counterparty_id, kind, category_id
+                SELECT t.counterparty_id, t.kind, {filing.listed()} AS filed, max(t.id) AS latest,
+                       count(DISTINCT COALESCE(-t.purchase_id, t.id)) AS entries
+                FROM transactions t NOT INDEXED
+                WHERE t.status = 'confirmed'
+                GROUP BY t.counterparty_id, t.kind, filed
             ) used
             JOIN counterparties p ON p.id = used.counterparty_id
-            LEFT JOIN categories c ON c.id = used.category_id
-            ORDER BY p.id, used.entries DESC, c.name
+            ORDER BY p.id, used.entries DESC
             """
         )
+        names = {
+            str(row["id"]): row["name"] for row in self.db.rows("SELECT id, name FROM categories")
+        }
         habits: dict[int, dict] = {}
         for row in rows:
             habit = habits.setdefault(
                 row["id"],
-                {"name": row["name"], "slug": row["slug"], "entries": 0, "latest": 0, "uses": []},
+                {"name": row["name"], "slug": row["slug"], "entries": 0, "latest": 0, "uses": {}},
             )
             habit["entries"] += row["entries"]
             habit["latest"] = max(habit["latest"], row["latest"])
-            habit["uses"].append(
-                {"kind": row["kind"], "category": row["category"], "entries": row["entries"]}
+            its = row["filed"].split(",") if row["filed"] else []
+            # The same categorias in another order are the same use.
+            use = habit["uses"].setdefault(
+                (row["kind"], frozenset(its)),
+                {"kind": row["kind"], "categories": [names[one] for one in its], "entries": 0},
+            )
+            use["entries"] += row["entries"]
+        for habit in habits.values():
+            habit["uses"] = sorted(
+                habit["uses"].values(), key=lambda use: (-use["entries"], use["categories"])
             )
         ranked = sorted(habits.values(), key=lambda h: (-h["entries"], -h["latest"]))
         said = _words(mentioned_in)
@@ -794,6 +810,8 @@ class Store:
         """Add an entry. `occurred_at` is when it happened, and its day the household's calendar
         day of it; or else `occurred_on` is the day, and `hour` the household's, None when it is not
         known. When it was recorded is this moment, by the clock: nobody gives it.
+        `category_ids`: its categorias, in their order. An expense or an estorno has one at least, and
+        otherwise it raises NeedsCategory.
         `counterparty` is a name: the known counterparty of that name, or a new one. Every
         entry has one. `document_lines` are the lines of the document `attachment_id` it was
         made from: they are marked as recorded in the same transaction. So is the `pending`
@@ -833,7 +851,7 @@ class Store:
                 "counterparty_id": counterparty_id,
                 "method": f["method"],
                 "user_id": f.get("user_id"),
-                "category_id": f.get("category_id"),
+                "category_ids": f.get("category_ids") or (),
                 "notes": f.get("notes"),
                 "search": _search_text(f["description"], counterparty, f.get("notes")),
                 "thread_id": f.get("thread_id"),
@@ -1028,12 +1046,22 @@ class Store:
         row = self.db.row("SELECT * FROM transactions WHERE id = ?1", tx_id)
         return bool(row["conta_filled"]), bool(row["to_conta_filled"])
 
-    def _add_row(self, columns: dict[str, Any]) -> int:
-        places = ", ".join(f"?{i}" for i in range(1, len(columns) + 1))
-        return self.db.value(
-            f"INSERT INTO transactions ({', '.join(columns)}) VALUES ({places}) RETURNING id",
-            *columns.values(),
+    def _add_row(self, columns: Mapping[str, Any]) -> int:
+        """One of _ROW_SELECT: what is in the table, and its `category_ids`."""
+        its = {name: value for name, value in columns.items() if name != "category_ids"}
+        self._refuse_unfiled(columns)
+        places = ", ".join(f"?{i}" for i in range(1, len(its) + 1))
+        added = self.db.value(
+            f"INSERT INTO transactions ({', '.join(its)}) VALUES ({places}) RETURNING id",
+            *its.values(),
         )
+        filing.file(self.db, added, columns["category_ids"])
+        return added
+
+    @staticmethod
+    def _refuse_unfiled(row: Mapping[str, Any]) -> None:
+        if row["kind"] in IN_CATEGORIES and not row["category_ids"]:
+            raise NeedsCategory(row["kind"])
 
     def _lacking(
         self, divided: Plan, kind: str, counterparty_id: int, cartao: int | None = None
@@ -1173,8 +1201,10 @@ class Store:
         `day` and `time` (local) move when it happened; the one not given is kept, so "foi
         ontem" keeps the hour and "foi às 20h" keeps the day. A `time` of "none" says that the hour is
         not known.
-        `counterparty` and `category` among the changes are names (looked up or created, the
-        category with `category_description`); they can be changed but not taken away.
+        `counterparty` among the changes is a name, looked up or created; it can be changed but not taken
+        away. `categories` are the names of all it has from now on, in their order (one that is created gets
+        the `category_description`), and `category_ids` the same by number. An expense or an estorno that
+        would have none raises NeedsCategory.
 
         `whole`: of a purchase in parcelas, every one is corrected, also those of months that are
         over (months_over says which), but for the excluded ones. The `amount` is then the one of
@@ -1185,7 +1215,7 @@ class Store:
         `guessed`: as in `add`. `conferencia`: the one that found it on an extrato, which is in its history also when nothing changed."""
         changes = dict(changes)
         each = changes.pop("each", None)
-        category = changes.pop("category", None)
+        categories = changes.pop("categories", None)
         category_description = changes.pop("category_description", None)
         renamed = "counterparty" in changes
         new_counterparty = changes.pop("counterparty", None)
@@ -1212,8 +1242,10 @@ class Store:
                     f"Nothing was changed: the kind of #{tx_id} stays, because it is in installments or is "
                     "what a fixo came to. A person can exclude it in the app, and then it is recorded again."
                 )
-            if category is not None:
-                changes["category_id"] = self._category(category, category_description)[0]
+            if categories is not None:
+                changes["category_ids"] = [
+                    self._category(one, category_description)[0] for one in categories
+                ]
             if renamed:
                 changes["counterparty_id"], _ = self._counterparty(new_counterparty)
                 if changes["counterparty_id"] is None:
@@ -1347,7 +1379,7 @@ class Store:
         except ValueError as exc:
             raise TooSmall(f"Nothing was changed: {exc}.") from exc
 
-    _ROW_SELECT = "SELECT t.* FROM transactions t"
+    _ROW_SELECT = f"SELECT t.*, {filing.ids()} FROM transactions t"
 
     def _corrected(self, tx_id: int, whole: bool) -> list[sqlite3.Row]:
         """What a correction of an entry corrects, in the order of the parcelas."""
@@ -1511,6 +1543,8 @@ class Store:
     ) -> None:
         hour = _hour(row["occurred_at"]) if time is None else None if time == "none" else time
         now = {**dict(row), **changes}
+        if changes.keys() & {"kind", "category_ids"}:
+            self._refuse_unfiled(now)
         if changes.get("to_conta_id") and "cartao_id" not in changes:
             now["cartao_id"] = None  # it went to a conta, and so paid no fatura
         counterparty = self.db.value(
@@ -1531,6 +1565,9 @@ class Store:
             # Of the purchase it gave back, for as long as it is an estorno.
             "refund_of": now["refund_of"] if now["kind"] == "refund" else None,
         }
+        if (categories := columns.pop("category_ids", None)) is not None:
+            if list(categories) != row["category_ids"]:
+                filing.file(self.db, row["id"], categories)
         assignments = ", ".join(f"{column} = ?{i}" for i, column in enumerate(columns, start=2))
         self.db.run(
             f"UPDATE transactions SET updated_at = now(), {assignments} WHERE id = ?1",
@@ -1637,7 +1674,8 @@ class Store:
     _KEPT = ("transactions", "purchases")  # whose rows are put back
 
     def rows_of(self, tx_id: int) -> dict[tuple[str, int], dict[str, Any]]:
-        """The row of an entry; of a purchase in parcelas all of them, and its own."""
+        """The row of an entry, with the numbers of its categorias (`category_ids`); of a purchase in parcelas all of
+        them, and its own."""
         found = {}
         for table, which in (
             (
@@ -1648,6 +1686,8 @@ class Store:
         ):
             for row in self.db.rows(f"SELECT {self._raw(table)} AS it FROM {table} WHERE {which}", tx_id):  # fmt: skip
                 it = json.loads(row["it"])
+                if table == "transactions":
+                    it["category_ids"] = filing.of_entry(self.db, it["id"])
                 found[table, it["id"]] = it
         return found
 
@@ -1692,6 +1732,8 @@ class Store:
             if row is None or one["before"] is None:
                 continue
             now = json.loads(row["it"])
+            if table == "transactions":
+                now["category_ids"] = filing.of_entry(self.db, one["id"])
             refers = {
                 fk["from"]: fk["table"]
                 for fk in self.db.rows(f"SELECT * FROM pragma_foreign_key_list('{table}')")
@@ -1706,10 +1748,15 @@ class Store:
                     or self.db.value(f"SELECT 1 FROM {refers[c]} WHERE id = ?1", was)
                 )
             }
+            if had := back.get("category_ids"):
+                there = {row["id"] for row in self.db.rows("SELECT id FROM categories")}
+                back["category_ids"] = [number for number in had if number in there]
             back = self._not_since(one, back)
             if not back.keys() >= (OUT & one["before"].keys()):
                 # Brought back since, and perhaps excluded again: that is one thing, and stays whole.
                 back = {c: was for c, was in back.items() if c not in OUT}
+            if (categories := back.pop("category_ids", None)) is not None:
+                filing.file(self.db, one["id"], categories)
             if back:
                 assignments = ", ".join(f"{c} = ?{n}" for n, c in enumerate(back, start=2))
                 self.db.run(f"UPDATE {table} SET {assignments} WHERE id = ?1", one["id"], *back.values())  # fmt: skip
@@ -1748,12 +1795,13 @@ class Store:
     def category_moved(self, source: int, target: int) -> None:
         """What a conferência took from a categoria goes back to the one that has the others now."""
         for row in self.db.rows(
-            "SELECT id, touched FROM entry_changes WHERE touched LIKE '%\"category_id\"%'"
+            "SELECT id, touched FROM entry_changes WHERE touched LIKE '%\"category_ids\"%'"
         ):
             for one in row["touched"]:
                 for side in ("before", "after"):
-                    if (one.get(side) or {}).get("category_id") == source:
-                        one[side]["category_id"] = target
+                    if source in (had := (one.get(side) or {}).get("category_ids", ())):
+                        moved = (target if each == source else each for each in had)
+                        one[side]["category_ids"] = list(dict.fromkeys(moved))
             self.db.run("UPDATE entry_changes SET touched = ?2 WHERE id = ?1", row["id"], row["touched"])  # fmt: skip
 
     # The changes of the entries `t`, those of their purchases included.
@@ -1939,7 +1987,7 @@ class Store:
         text: str | None = None,
         date_from: date | None = None,
         date_to: date | None = None,
-        category: str | None = None,
+        categories: Sequence[str] = (),
         user_id: int | None = None,
         kind: str | None = None,
         method: str | None = None,
@@ -1947,7 +1995,7 @@ class Store:
         limit: int = 20,
         today: date | None = None,
     ) -> list[dict]:
-        """The latest first. Of a purchase in parcelas only one that fits: the latest that counts by
+        """The latest first. `categories`: it has all of these. Of a purchase in parcelas only one that fits: the latest that counts by
         now (or by another `today`), or else the next one."""
         where: list[str] = []
         args: list[Any] = []
@@ -1969,8 +2017,9 @@ class Store:
             add("t.occurred_on >= ?{n}", date_from)
         if date_to:
             add("t.occurred_on <= ?{n}", date_to)
-        if category:
-            add("c.slug = ?{n}", normalize(category))
+        for one in categories:
+            named = filing.has("category_id = (SELECT id FROM categories WHERE slug = ?{n})")
+            add(named, normalize(one))
         if user_id is not None:
             add("t.user_id = ?{n}", user_id)
         if kind:
@@ -1982,7 +2031,7 @@ class Store:
         rows = self.db.rows(
             "WITH found AS (SELECT t.id, row_number() OVER (PARTITION BY COALESCE(-t.purchase_id, t.id)"
             f" ORDER BY {coming}, CASE WHEN {coming} THEN t.parcela ELSE -t.parcela END) AS place"
-            " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
+            " FROM transactions t"
             + (" WHERE " + " AND ".join(where) if where else "")
             + f") {_TX_SELECT} WHERE t.id IN (SELECT id FROM found WHERE place = 1)"
             f" ORDER BY t.occurred_on DESC, t.occurred_at DESC, t.id DESC LIMIT ?{len(args) - 1}",

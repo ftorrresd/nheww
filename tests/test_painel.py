@@ -39,11 +39,14 @@ async def entry(casa: Casa, amount: str, when: str = "2026-12-01", *, kind: str 
     moment = datetime.fromisoformat(when)
     if moment.tzinfo is None:
         moment = moment.replace(hour=12, tzinfo=casa.db.tz)
-    category_id = (await casa.store.resolve_category(category))[0] if category else None
+    unfiled = category is None and kind in ("expense", "refund")
+    filed = [(await casa.store.resolve_category(category or "Outros"))[0]] if category or unfiled else []
     saved = await casa.store.insert_transaction(
         kind=kind, amount=Decimal(amount), currency="BRL", occurred_at=moment, description=shop,
-        counterparty=shop, method=method, user_id=person, category_id=category_id, created_by=person,
+        counterparty=shop, method=method, user_id=person, category_ids=filed, created_by=person,
     )
+    if unfiled:  # one from before each needed a categoria
+        casa.db.run("DELETE FROM transaction_categories WHERE transaction_id = ?1", saved["id"])
     return saved["id"]
 
 

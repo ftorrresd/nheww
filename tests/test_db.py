@@ -22,11 +22,11 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
     assert await db.initialize() == []
     tables = {r["name"] for r in await db.fetch("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
     assert tables == {
-        "users", "categories", "counterparties", "threads", "messages", "inbox", "attachments", "transactions",
+        "users", "categories", "counterparties", "threads", "messages", "inbox", "attachments", "transactions", "transaction_categories",
         "questions", "notes", "audit_log", "runs", "jobs", "documents", "document_lines", "pages_read", "entry_changes",
         "devices", "atalhos", "files", "pending_entries", "former_categories", "merge_offers", "push_key", "push_subscriptions", "purchases",
         "reactions", "cotas", "cota_terms", "cota_categories", "cota_alerts",
-        "fixos", "fixo_terms", "previstos", "fixo_offers",
+        "fixos", "fixo_terms", "fixo_categories", "previstos", "fixo_offers",
         "contas", "conta_owners", "conta_holders", "cartoes", "cartao_digits", "cartao_terms", "fatura_notices",
         "metas", "savings", "saving_changes",
         "conferencias", "extratos", "movimentos", "conciliacoes", "stayed", "not_come", "absent", "readings", "reading_lines",
@@ -235,7 +235,7 @@ async def _seed(store):
         await store.insert_transaction(
             kind="expense", amount=Decimal(amount), currency="BRL",
             occurred_at=dt.datetime(2026, 11, 1 + i, 21, 30, tzinfo=store.tz),
-            description=f"Compra {i}", method="pix", category_id=category, counterparty="Mercado do Bairro",
+            description=f"Compra {i}", method="pix", category_ids=[category], counterparty="Mercado do Bairro",
         )
 
 
@@ -265,7 +265,7 @@ async def test_report_query_sums_without_binary_noise(db, store):
         await store.insert_transaction(
             kind="expense", amount=Decimal("14.29") if i % 2 else Decimal("0.07"), currency="BRL",
             occurred_at=dt.datetime(2026, 11, 1, 8, 0, tzinfo=store.tz), description="Pão",
-            method="pix", category_id=category, counterparty="Padaria",
+            method="pix", category_ids=[category], counterparty="Padaria",
         )
     total = (await db.query_readonly("SELECT sum(amount) FROM ledger"))["rows"][0][0]
     assert total == 150 * 14.29 + 150 * 0.07 == 2154.0
@@ -399,7 +399,7 @@ async def test_report_query_can_do_what_the_model_is_taught(db, store, ana, brun
         await store.insert_transaction(
             kind="expense", amount=Decimal(amount), currency="BRL", user_id=person.id,
             occurred_at=dt.datetime(2026, month, 3, 12, 0, tzinfo=store.tz), description="Compra",
-            method="pix", category_id=category_id, counterparty=counterparty,
+            method="pix", category_ids=[category_id], counterparty=counterparty,
         )
     assert (await db.query_readonly(sql))["rows"] == rows
 
@@ -500,18 +500,18 @@ async def test_indexes_serve_the_queries_they_were_built_for(db, store):
         """
         WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 50000)
         INSERT INTO transactions (kind, amount_cents, occurred_on, occurred_at, recorded_at, description,
-                                  method, category_id, counterparty_id, search)
+                                  method, counterparty_id, search)
         SELECT CASE WHEN n % 12 = 0 THEN 'income' ELSE 'expense' END,
                10 + (n * 7919) % 49000,
                date('2012-01-01', '+' || (n % 5400) || ' days'),
                date('2012-01-01', '+' || (n % 5400) || ' days') || ' 12:00:00',
                date('2012-01-01', '+' || (n % 5400) || ' days') || ' 15:00:00.000000',
-               'Compra ' || n, 'pix', ?1, 1 + n % 300,
+               'Compra ' || n, 'pix', 1 + n % 300,
                'compra ' || n || CASE WHEN n % 500 = 0 THEN ' padaria pao quente' ELSE ' mercado' END
         FROM i
-        """,
-        category,
+        """
     )
+    await db.execute("INSERT INTO transaction_categories SELECT id, 1, ?1 FROM transactions", category)
     await db.execute("ANALYZE")
 
     async def plan(sql: str) -> str:
@@ -531,8 +531,8 @@ async def test_indexes_serve_the_queries_they_were_built_for(db, store):
     assert "transactions_dedupe_idx" in dedupe
     # The entries of one counterparty ("quanto já pagamos à Loja 77?").
     one = await plan(
-        "SELECT kind, category_id, count(*), max(id) FROM transactions"
-        " WHERE status = 'confirmed' AND counterparty_id = 77 GROUP BY 1, 2"
+        "SELECT kind, count(*), max(id) FROM transactions"
+        " WHERE status = 'confirmed' AND counterparty_id = 77 GROUP BY 1"
     )
     assert "transactions_counterparty_idx" in one
 

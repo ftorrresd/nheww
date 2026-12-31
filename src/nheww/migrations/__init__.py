@@ -1,7 +1,7 @@
 """The database's schema, as the numbered migrations in this folder. The first, `0001_schema.sql`, is
-all of it, and says until when it may still be changed itself.
+all of it as it was released, and each of the others changes it.
 
-From then on, to change the schema, add the next file: `0002_what_it_does.sql`, plain SQL statements, each
+To change the schema, add the next file: `0003_what_it_does.sql`, plain SQL statements, each
 ending its line. That is all: the next start of nheww copies the database, runs what is missing
 and records the new version (Database.initialize). What to know when writing one:
 
@@ -9,6 +9,7 @@ and records the new version (Database.initialize). What to know when writing one
     ran it will not run it again. A correction is another migration.
   - No BEGIN, COMMIT or PRAGMA. All the missing migrations run in one transaction, which is not
     the file's to end; a file that tries fails.
+  - tests/ledgers has a ledger of an earlier version and what that version showed of it: run the new one on it.
   - Foreign keys are not enforced while migrations run, and are checked after each one. So a
     table can be rebuilt, which is how SQLite changes what ALTER TABLE cannot (a column with
     UNIQUE, a CHECK, a NOT NULL). In this order: DROP VIEW the views that read the table;

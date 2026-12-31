@@ -101,7 +101,7 @@ async def test_two_dates_and_a_categoria_that_is_gone(december, new_page):
 
 async def test_a_purchase_found_shows_its_months_and_what_is_to_come_after_them(casa, bruno, new_page):
     today, casa.now = casa.now, casa.now.replace(month=10, day=10)
-    await casa.store.insert_transaction(kind="expense", amount=1000, installments=10, currency="BRL", occurred_at=casa.now, description="Geladeira", counterparty="Loja Azul", method="credit_card", user_id=1, created_by=1)
+    await casa.store.insert_transaction(kind="expense", amount=1000, installments=10, currency="BRL", occurred_at=casa.now, description="Geladeira", category_ids=[casa.store.find_category("Casa")["id"]], counterparty="Loja Azul", method="credit_card", user_id=1, created_by=1)
     casa.now = today
     page = await new_page(**PHONE)
     await opened(page)

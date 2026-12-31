@@ -30,7 +30,7 @@ from decimal import Decimal
 from sqlite3 import Row
 from typing import TYPE_CHECKING, Any, Literal
 
-from . import bankdays, banks, bankwords, paying, sides
+from . import bankdays, banks, bankwords, filing, paying, sides
 from .comparing import AROUND, SLOWEST, Entered, happened, near
 from .conferencias import Seen, Waiting, all_waiting, waiting
 from .moved import Facts
@@ -287,7 +287,7 @@ class Transfers:
 
     def _row(self, entry: int) -> Row | None:
         return self._db.row(
-            "SELECT t.*, p.name AS counterparty FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
+            f"SELECT t.*, p.name AS counterparty, {filing.ids()} FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
             " WHERE t.id = ?1 AND t.status = 'confirmed'",
             entry,
         )
@@ -429,7 +429,7 @@ class Transfers:
         outs = {move.out.conta} if move.out else set(move.others)
         into = {move.into.conta} if move.into else set(move.others)
         rows = self._db.rows(
-            "SELECT t.*, p.name AS counterparty FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
+            f"SELECT t.*, p.name AS counterparty, {filing.ids()} FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
             " WHERE t.status = 'confirmed' AND t.currency = 'BRL' AND t.kind IN ('expense', 'income', 'transfer') AND t.cartao_id IS NULL"
             " AND t.occurred_on BETWEEN ?1 AND ?2 AND NOT EXISTS (SELECT 1 FROM conciliacoes c WHERE c.transaction_id = t.id)"
             " ORDER BY t.id",
@@ -786,7 +786,7 @@ class Transfers:
         guessed = set()
         told_as = entry["kind"]
         if told_as != "transfer":
-            changes |= {"kind": "transfer", "category_id": None}
+            changes |= {"kind": "transfer", "category_ids": []}
             if move.what == "cash":
                 changes["method"] = "cash"
         for side, name in ((out, "conta"), (into, "to_conta")):
@@ -904,7 +904,7 @@ def _nearest(told: Collection[Row], move: _Move) -> Row | None:
         # As many as there are movimentos: which is which changes nothing.
         gap = {row["id"]: abs((there.day - row["occurred_on"]).days) for row in some}
         nearest = [row for row in some if gap[row["id"]] == min(gap.values())]
-        same = len({(row["kind"], row["counterparty_id"], row["description"], row["category_id"], row["user_id"], row["notes"]) for row in nearest}) == 1  # fmt: skip
+        same = len({(row["kind"], row["counterparty_id"], row["description"], frozenset(row["category_ids"]), row["user_id"], row["notes"]) for row in nearest}) == 1  # fmt: skip
         return nearest[0] if same or len(some) <= move.equal else None
     return None
 

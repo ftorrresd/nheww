@@ -339,8 +339,8 @@ def entry_line(entry: Mapping[str, Any]) -> str:
         html.escape(entry.get("counterparty") or entry["description"], quote=False),
         fmt_money(entry["amount"], entry["currency"]),
     ]
-    if entry.get("category"):
-        parts.append(html.escape(entry["category"], quote=False))
+    if entry.get("categories"):
+        parts.append(html.escape(", ".join(entry["categories"]), quote=False))
     if parcelas := parcelas_shown(entry):
         parts.append(parcelas)
     if entry["kind"] != "expense":

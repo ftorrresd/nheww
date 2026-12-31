@@ -404,7 +404,7 @@ async def test_what_is_late_goes_on_waiting_after_the_fixo_ended(casa, ana):
 async def test_whoever_makes_a_fixo_of_what_was_paid_this_month_already_is_not_asked_for_it(casa, ana):
     await casa.store.insert_transaction(
         kind="expense", amount=2400, currency="BRL", occurred_at=casa.now, description="Aluguel de dezembro",
-        counterparty="Imobiliária Sol", method="pix", user_id=1, category_id=(await casa.store.resolve_category("Casa"))[0], created_by=1,
+        counterparty="Imobiliária Sol", method="pix", user_id=1, category_ids=[(await casa.store.resolve_category("Casa"))[0]], created_by=1,
     )  # fmt: skip
     await make(ana)
     await go_to(casa, "2026-12-05")
@@ -804,7 +804,10 @@ async def test_ten_years_of_fixos_are_worked_out_at_once(casa, ana):
     for number in range(20):
         await make(ana, POWER, name=f"Conta {number}", day=1 + number)
     casa.db.run("UPDATE fixos SET first = '2017-01'")
-    casa.db.run("UPDATE fixo_terms SET month = '2017-01'")
+    with casa.db.transaction():
+        casa.db.run("PRAGMA defer_foreign_keys = ON")
+        for table in ("fixo_terms", "fixo_categories"):
+            casa.db.run(f"UPDATE {table} SET month = '2017-01'")
     casa.db.run(
         "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 118)"
         " INSERT INTO previstos (fixo_id, month, dismissed, settled_by)"

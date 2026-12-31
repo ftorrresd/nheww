@@ -45,7 +45,7 @@ def context(text: str) -> str:
     """One with everything a context can have, and `text` wherever text comes from outside."""
     entry = {
         "id": 7, "kind": "expense", "amount": "45.00", "currency": "BRL", "date": "2026-12-01", "time": "12:30",
-        "description": text, "method": "pix", "category": text, "person": "Ana", "counterparty": text,
+        "description": text, "method": "pix", "categories": [text], "person": "Ana", "counterparty": text,
         "card": text, "installments": 2, "notes": text, "receipt": 3, "status": "confirmed",
     }
     lines = [
@@ -70,18 +70,18 @@ def context(text: str) -> str:
         {"direction": "in", "kind": "text", "person": "Ana", "text": text, "attachments": []},
         {"direction": "in", "kind": "media", "person": "Ana", "text": text, "attachments": [], "spoken": True},
     ]
-    draft = {"kind": "expense", "amount": "45.00", "counterparty": text, "category": text, "description": text, "method": "pix", "card": text, "date": "2026-12-01", "notes": text}
+    draft = {"kind": "expense", "amount": "45.00", "counterparty": text, "categories": [text], "description": text, "method": "pix", "card": text, "date": "2026-12-01", "notes": text}
     pending = {
         "id": 5, "thread_id": 1, "draft": draft, "person": "Ana", "told_at": NOW.astimezone(), "subject": text, "question": text, "options": [text, text],
     }
-    terms = Terms("2026-11", text, text, text, 1, 5, 240000, True)
-    fixo = Fixo(1, "expense", "2026-11", "2027-04", (terms, Terms("2027-02", text, text, None, None, 8, 250000, False)))
-    waits = Previsto(1, "2026-12", "expense", text, text, text, 1, dt.date(2026, 12, 5), 240000, True, "waiting", None, None, None, None, False, False)
+    terms = Terms("2026-11", text, text, (text,), (1,), 5, 240000, True)
+    fixo = Fixo(1, "expense", "2026-11", "2027-04", (terms, Terms("2027-02", text, text, (), (), 8, 250000, False)))
+    waits = Previsto(1, "2026-12", "expense", text, text, (text,), (1,), dt.date(2026, 12, 5), 240000, True, "waiting", None, None, None, None, False, False)
     return build_context(
         now=NOW, currency="BRL", user=User(1, "Ana"), users=[User(1, "Ana"), User(2, "Bruno")],
         categories=[{"name": text, "description": text, "uses": 1}], notes=[{"id": 1, "text": text}],
         transcript=transcript, transactions=[entry], latest=[entry],
-        counterparties=[{"name": text, "entries": 1, "uses": [{"kind": "expense", "category": text, "entries": 1}]}],
+        counterparties=[{"name": text, "entries": 1, "uses": [{"kind": "expense", "categories": [text], "entries": 1}]}],
         hints=["Attachment #1 is a file that was already sent before."],
         earlier=[{"at": NOW, "messages": transcript, "entries": [entry], "unanswered": True}],
         talk=[
@@ -152,7 +152,7 @@ async def test_nor_can_it_in_what_the_router_is_asked(store, llm, ana, pending):
     async def asked(text: str) -> str:
         thread = await store.create_thread(ana.id)
         await store.add_message(kind="text", direction="in", user_id=ana.id, text=text, thread_id=thread)
-        draft = {"counterparty": text, "category": text, "date": "2026-12-01"} if pending else None
+        draft = {"counterparty": text, "categories": [text], "date": "2026-12-01"} if pending else None
         await store.add_question(thread, text, [text, text], user_id=ana.id, draft=draft)
         await store.rest_thread(thread, store.db.clock() + dt.timedelta(minutes=10))
         llm.route('{"kind": "request"}')
@@ -172,10 +172,10 @@ async def test_nor_can_it_in_what_the_router_is_asked(store, llm, ana, pending):
 def extrato(text: str) -> str:
     """What the model is shown of an extrato, with `text` wherever a bank or a person wrote something."""
     day = dt.date(2026, 11, 5)
-    one = Candidate(ToldOne(31, day, -4500, None), "expense", text, text, text, "pix", text, 1)
+    one = Candidate(ToldOne(31, day, -4500, None), "expense", text, text, (text,), "pix", text, 1)
     known = Known(
         bank={1: text}, categories=[{"name": text, "slug": "x", "formerly": [], "description": text}], people=[text],
-        habits=[{"name": text, "entries": 2, "uses": [{"kind": "expense", "category": text, "entries": 2}]}], notes=[text], expected=[(text, text)],
+        habits=[{"name": text, "entries": 2, "uses": [{"kind": "expense", "categories": [text], "entries": 2}]}], notes=[text], expected=[(text, text)],
     )  # fmt: skip
     return part_of_extrato(Part((Item(Entered(12, day, -4590, 1), text, (one,)),), known))
 

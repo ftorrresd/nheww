@@ -24,6 +24,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Literal
 
+from . import filing
 from .db import Database
 from .parcelas import day_of
 from .text import MONTHS, fmt_cents
@@ -53,8 +54,8 @@ class Terms:
     month: str
     name: str
     counterparty: str
-    category: str | None
-    category_id: int | None
+    categories: tuple[str, ...]  # in their order
+    category_ids: tuple[int, ...]
     day: int
     cents: int  # as it was said: of one that varies, `about` knows better
     varies: bool
@@ -84,8 +85,8 @@ class Previsto:
     kind: Literal["expense", "income"]
     name: str
     counterparty: str
-    category: str | None
-    category_id: int | None
+    categories: tuple[str, ...]
+    category_ids: tuple[int, ...]
     day: date
     cents: int  # what it came to, once it is confirmed
     estimate: bool  # nobody knows the amount before it is paid
@@ -110,9 +111,8 @@ def fixos(db: Database, which: int | None = None) -> list[Fixo]:
     """All of them, the ones that ended too, by the day of the month."""
     terms: dict[int, list[Terms]] = {}
     for row in db.rows(
-        "SELECT t.*, p.name AS counterparty, c.name AS category FROM fixo_terms t"
+        f"SELECT t.*, p.name AS counterparty, {filing.of_terms()} FROM fixo_terms t"
         " JOIN counterparties p ON p.id = t.counterparty_id"
-        " LEFT JOIN categories c ON c.id = t.category_id"
         " WHERE ?1 IS NULL OR t.fixo_id = ?1 ORDER BY t.month",
         which,
     ):
@@ -121,8 +121,8 @@ def fixos(db: Database, which: int | None = None) -> list[Fixo]:
                 row["month"],
                 row["name"],
                 row["counterparty"],
-                row["category"],
-                row["category_id"],
+                tuple(row["categories"]),
+                tuple(row["category_ids"]),
                 row["day"],
                 row["amount_cents"],
                 bool(row["varies"]),
@@ -215,8 +215,8 @@ def _worked_out(db: Database, of: Sequence[tuple[Fixo, str]]) -> list[Previsto]:
                 kind=fixo.kind,
                 name=terms.name,
                 counterparty=terms.counterparty,
-                category=terms.category,
-                category_id=terms.category_id,
+                categories=terms.categories,
+                category_ids=terms.category_ids,
                 day=day_of(month, terms.day, 1),
                 cents=cents,
                 estimate=terms.varies and status != "confirmed",
@@ -300,7 +300,7 @@ def fixo_said(kind: str, terms: Terms, month: str) -> str:
     """ "R$ 2.400,00 todo dia 5 para Imobiliária Sol, em Casa, a partir de janeiro de 2027"."""
     about = "cerca de " if terms.varies else ""
     party = f"{'de' if kind == 'income' else 'para'} {terms.counterparty}"
-    where = f", em {terms.category}" if terms.category else ""
+    where = f", em {filing.said(terms.categories)}" if terms.categories else ""
     return (
         f"{about}R$ {fmt_cents(terms.cents)} todo dia {terms.day} {party}{where},"
         f" a partir de {month_said(month)}"

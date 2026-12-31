@@ -796,6 +796,7 @@ src/nheww/
   health.py      what Docker asks to know whether nheww works
   previstos.py   what the fixos make each month expect   confirming.py  what becomes of it
   money.py       every figure, of the Painel and of nheww's answers     parcelas.py  dividing a purchase
+  filing.py      the categorias of a lançamento and of a fixo: a list of each
   search.py      the search of the conversa     categories.py  merging and removing categories
   ahead.py       what the coming months have committed and free, and what this one still expects
   fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
@@ -811,7 +812,7 @@ src/nheww/
   credits.py     the warning before the model's credits run out
   scheduler.py   expiry, credit retries, reminders
   text.py        amounts, days and entries in words             models.py  what goes between the parts
-  migrations/    the database schema, and later each change to it
+  migrations/    the database schema, and each change to it since
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
 Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static

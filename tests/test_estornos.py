@@ -205,7 +205,7 @@ async def fridge(casa) -> int:
     category = (await casa.store.resolve_category("Casa"))[0]
     saved = await casa.store.insert_transaction(
         kind="expense", amount=3000, currency="BRL", occurred_at=casa.now - timedelta(days=52), description="Geladeira",
-        counterparty="Loja Casa Nova", method="credit_card", user_id=1, category_id=category, installments=10, created_by=1,
+        counterparty="Loja Casa Nova", method="credit_card", user_id=1, category_ids=[category], installments=10, created_by=1,
     )
     return saved["id"]
 

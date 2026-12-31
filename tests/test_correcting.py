@@ -173,7 +173,7 @@ async def test_a_parcela_gets_its_amount_and_the_others_keep_theirs(casa, ana):
     await conta(ana)
     known = {"kind": "expense", "description": "Curso", "counterparty": "Escola Lua", "method": "boleto", "currency": "BRL", "user_id": 1, "created_by": 1}
     category = casa.store.find_category("Restaurantes")["id"]
-    first = (await casa.store.insert_transaction(**known, amount="300", occurred_on=date(2026, 11, 5), installments=3, category_id=category))["id"]
+    first = (await casa.store.insert_transaction(**known, amount="300", occurred_on=date(2026, 11, 5), installments=3, category_ids=[category]))["id"]
     casa.llm.settles = [says(ESCOLA_LUA=lambda m: is_entry(m, first))]
     await begin(casa, ana, await give(casa, ana, ("05", "-101.50", "Pagamento de boleto - ESCOLA LUA", "b1")))
     amounts = [row["amount_cents"] for row in casa.store.db.rows("SELECT amount_cents FROM transactions ORDER BY id")]
